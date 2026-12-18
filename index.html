@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crypto portfolio</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --text:#1c1c1a; --muted:#6b6b66; --line:#e2e2dd; --accent:#1f5fbf; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --card:#1f1f1e; --text:#ecece8; --muted:#9a9a94; --line:#33332f; --accent:#7fb0ff; --bad:#ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:24px 16px 64px; }
+  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:14px; margin:24px 0 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .spacer { flex:1; }
+  .muted { color:var(--muted); }
+  button, select, input, textarea { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  @media (prefers-color-scheme: dark) { button.primary { color:#10100f; } }
+  button:disabled { opacity:.5; cursor:default; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; }
+  .cards .k { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cards .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #total { font-size:34px; font-weight:700; font-variant-numeric:tabular-nums; }
+  textarea { width:100%; min-height:90px; font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12.5px; }
+  .chains { display:flex; flex-wrap:wrap; gap:6px 16px; margin:8px 0; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:7px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  th:first-child, td:first-child, th.l, td.l { text-align:left; }
+  td.tok { max-width:260px; overflow:hidden; text-overflow:ellipsis; }
+  td.tok small { color:var(--muted); margin-left:6px; }
+  .tablewrap { overflow-x:auto; }
+  .x { border:0; background:none; color:var(--muted); padding:0 4px; }
+  .err { color:var(--bad); margin:4px 0; }
+  details { margin-top:14px; }
+  summary { cursor:pointer; color:var(--muted); }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Crypto portfolio</h1>
+    <span id="status" class="muted"></span>
+    <span class="spacer"></span>
+    <select id="cur" title="Display currency"><option>EUR</option><option>USD</option></select>
+    <button id="refresh" class="primary">Refresh</button>
+    <button id="toggleSettings">Settings</button>
+  </header>
+
+  <section id="settings" class="card" hidden>
+    <label for="addrs"><b>Addresses</b> <span class="muted">— EVM (0x…) or Bitcoin, one per line, optional label after the address</span></label>
+    <textarea id="addrs" spellcheck="false" placeholder="0x1234…abcd main&#10;0xabcd…1234 gnosis pay&#10;bc1q… cold storage"></textarea>
+    <div class="chains" id="chains"></div>
+    <div class="row">
+      <label>Hide holdings worth less than <input id="minv" type="number" min="0" step="0.5" style="width:70px"> (display currency)</label>
+      <span class="spacer"></span>
+      <button id="save" class="primary">Save and load</button>
+    </div>
+    <p class="muted" style="margin:10px 0 0">Settings are stored only in this browser (localStorage). EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
+  </section>
+
+  <div id="errors"></div>
+
+  <section id="summary" hidden>
+    <div class="card" style="margin-top:16px">
+      <div class="muted">Total</div>
+      <div id="total">–</div>
+      <div id="fx" class="muted"></div>
+    </div>
+    <h2>By chain</h2>
+    <div class="cards" id="byChain"></div>
+    <div id="walletBlock"><h2>By wallet</h2><div class="cards" id="byWallet"></div></div>
+    <h2>Holdings</h2>
+    <div class="card tablewrap">
+      <table>
+        <thead><tr><th>Token</th><th class="l">Chain</th><th class="l">Wallet</th><th>Balance</th><th>Price</th><th>Value</th><th>Share</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="belowTable" class="muted" style="margin-top:8px"></div>
+    </div>
+    <details id="unpricedBox"><summary id="unpricedSum"></summary>
+      <div class="card tablewrap" style="margin-top:8px">
+        <table><thead><tr><th>Token</th><th class="l">Chain</th><th class="l">Wallet</th><th>Balance</th><th class="l">Contract</th></tr></thead><tbody id="unpriced"></tbody></table>
+      </div>
+    </details>
+  </section>
+</main>
+
+<script>
+// ---- Configuration -------------------------------------------------------
+// To add a chain: Blockscout host, DefiLlama chain name, and the CoinGecko id of its native coin.
+// Use the host listed at https://chains.blockscout.com/api/chains/{chainId}. Old hosts that redirect
+// (gnosis.blockscout.com, optimism.blockscout.com) fail in a browser: the redirect has no CORS header.
+const CHAINS = [
+  { id:'eth',  name:'Ethereum', host:'eth.blockscout.com',      llama:'ethereum', native:'ETH',  nativeCg:'ethereum' },
+  { id:'gno',  name:'Gnosis',   host:'gnosisscan.io',           llama:'xdai',     native:'xDAI', nativeCg:'xdai' },
+  { id:'arb',  name:'Arbitrum', host:'arbitrum.blockscout.com', llama:'arbitrum', native:'ETH',  nativeCg:'ethereum' },
+  { id:'op',   name:'Optimism', host:'explorer.optimism.io',    llama:'optimism', native:'ETH',  nativeCg:'ethereum' },
+  { id:'base', name:'Base',     host:'base.blockscout.com',     llama:'base',     native:'ETH',  nativeCg:'ethereum' },
+  { id:'pol',  name:'Polygon',  host:'polygon.blockscout.com',  llama:'polygon',  native:'POL',  nativeCg:'polygon-ecosystem-token' },
+  // Monad has no Blockscout explorer. Balances are read from a public RPC node instead, which cannot
+  // list the tokens of an address, so only the tokens named in these public token lists are checked.
+  { id:'mon',  name:'Monad',    rpc:'https://rpc.monad.xyz',     llama:'monad',    native:'MON',  nativeCg:'monad',
+    tokenLists:['https://raw.githubusercontent.com/monad-crypto/token-list/main/tokenlist-mainnet.json', 'https://tokens.coingecko.com/monad/all.json'] },
+];
+const BTC = { id:'btc', name:'Bitcoin', native:'BTC', nativeCg:'bitcoin' };
+const BTC_APIS = ['https://mempool.space/api/address/', 'https://blockstream.info/api/address/'];  // same response format; second is the fallback
+const MAX_TOKENS_PER_WALLET_CHAIN = 800;  // cap on tokens sent for pricing (spam-heavy wallets)
+const PRICE_BATCH = 80;
+const RPC_BATCH = 100;                    // rpc.monad.xyz refuses more than 100 calls in one request
+const MIN_CONFIDENCE = 0.5;               // DefiLlama confidence below this counts as unpriced
+const STORE_KEY = 'cryptoPortfolio.v1';
+const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
+const BTC_RE = /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
+const isBtc = a => !EVM_RE.test(a);
+
+// ---- State ---------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const ALL_CHAINS = CHAINS.concat(BTC);    // everything that has a checkbox in the settings
+let cfg = { v: 3, addresses: [], chains: ALL_CHAINS.map(c => c.id), cur: 'EUR', minValue: 1, hidden: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+  if (!(saved.v >= 2)) delete saved.chains;      // settings saved before all chains became the default
+  if (saved.chains && saved.v < 3) saved.chains = saved.chains.concat('mon', 'btc');   // added in v3; Bitcoin was always on before
+  Object.assign(cfg, saved, { v: 3 });
+} catch (e) {}
+const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} };
+let data = null;        // { holdings, unpriced, usdPerEur, fxSource, at }
+let showHidden = false;
+
+// ---- Helpers -------------------------------------------------------------
+function units(raw, decimals) {             // integer string -> float, without BigInt precision loss on the split
+  const d = Number(decimals) || 0;
+  let s = String(raw == null ? '' : raw).replace(/\D/g, '');
+  if (!s) return 0;
+  s = s.padStart(d + 1, '0');
+  return parseFloat(s.slice(0, s.length - d) + '.' + (s.slice(s.length - d) || '0'));
+}
+async function getJSON(url, { notFound, body } = {}) {     // with a body it sends a JSON POST
+  for (let attempt = 0; ; attempt++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 45000);
+    let res;
+    try {
+      res = await fetch(url, body === undefined ? { signal: ctl.signal, headers: { accept: 'application/json' } }
+        : { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    }
+    finally { clearTimeout(timer); }
+    if (res.status === 404 && notFound !== undefined) return notFound;
+    if ((res.status === 429 || res.status >= 500) && attempt < 4) { await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); continue; }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+}
+async function pool(jobs, limit) {           // run async jobs with bounded concurrency
+  const out = []; let i = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, async () => {
+    while (i < jobs.length) { const n = i++; out[n] = await jobs[n](); }
+  }));
+  return out;
+}
+function parseAddresses(text) {
+  const seen = new Set(), list = [], bad = [];
+  for (const line of text.split('\n')) {
+    const t = line.trim(); if (!t) continue;
+    const m = t.match(/^([0-9A-Za-z]+)[\s,;:-]*(.*)$/);
+    if (!m || !(EVM_RE.test(m[1]) || BTC_RE.test(m[1]))) { bad.push(t); continue; }
+    const key = EVM_RE.test(m[1]) ? m[1].toLowerCase() : m[1];
+    if (seen.has(key)) continue; seen.add(key);
+    list.push({ addr: m[1], label: m[2].trim() });
+  }
+  return { list, bad };
+}
+const short = a => a.slice(0, 6) + '…' + a.slice(-4);
+const walletName = w => w.label || short(w.addr);
+
+// ---- Data loading --------------------------------------------------------
+const tokenListCache = {};                   // chain id -> promise of [{ address, symbol, name, decimals }]
+function loadTokenList(chain) {
+  return tokenListCache[chain.id] = tokenListCache[chain.id] || (async () => {
+    const lists = await Promise.all(chain.tokenLists.map(u => getJSON(u).catch(() => null)));
+    if (lists.every(l => !l)) { delete tokenListCache[chain.id]; throw new Error('token lists unavailable'); }
+    const byAddr = new Map();
+    for (const l of lists) for (const t of (l && Array.isArray(l.tokens)) ? l.tokens : []) {
+      if (t && EVM_RE.test(t.address) && !byAddr.has(t.address.toLowerCase())) byAddr.set(t.address.toLowerCase(), t);
+    }
+    return [...byAddr.values()];
+  })();
+}
+async function loadWalletRpc(w, chain) {     // for chains without a Blockscout explorer
+  const tokens = await loadTokenList(chain);
+  const balanceOf = '0x70a08231' + w.addr.slice(2).toLowerCase().padStart(64, '0');
+  const calls = [{ jsonrpc: '2.0', id: 0, method: 'eth_getBalance', params: [w.addr, 'latest'] }]
+    .concat(tokens.map((t, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'eth_call', params: [{ to: t.address, data: balanceOf }, 'latest'] })));
+  const results = [];                        // hex strings, indexed by call id
+  for (let i = 0; i < calls.length; i += RPC_BATCH) {
+    const answers = await getJSON(chain.rpc, { body: calls.slice(i, i + RPC_BATCH) });
+    if (!Array.isArray(answers)) throw new Error((answers && answers.error && answers.error.message) || 'bad RPC answer');
+    for (const a of answers) if (a && typeof a.result === 'string' && /^0x[0-9a-f]+$/i.test(a.result)) results[a.id] = a.result;
+  }
+  if (results[0] === undefined) throw new Error('RPC gave no balance');
+  const dec = hex => BigInt(hex).toString();   // a failed call (a contract that is not a token) stays undefined and is skipped
+  const items = [];
+  const nativeAmt = units(dec(results[0]), 18);
+  if (nativeAmt > 0) items.push({ chain, wallet: w, symbol: chain.native, name: chain.native, amount: nativeAmt, contract: null, priceKey: 'coingecko:' + chain.nativeCg });
+  tokens.forEach((t, i) => {
+    const amount = results[i + 1] ? units(dec(results[i + 1]), t.decimals) : 0;
+    if (amount > 0) items.push({ chain, wallet: w, symbol: t.symbol || '?', name: t.name || '', amount, contract: t.address, priceKey: chain.llama + ':' + t.address.toLowerCase() });
+  });
+  return items;
+}
+async function loadWalletChain(w, chain) {
+  if (chain.rpc) return loadWalletRpc(w, chain);
+  const base = 'https://' + chain.host + '/api/v2/addresses/' + w.addr;
+  const [info, tokens] = await Promise.all([
+    getJSON(base, { notFound: null }),
+    getJSON(base + '/token-balances', { notFound: [] }),
+  ]);
+  const items = [];
+  const nativeAmt = info ? units(info.coin_balance, 18) : 0;
+  if (nativeAmt > 0) items.push({ chain, wallet: w, symbol: chain.native, name: chain.native, amount: nativeAmt, contract: null, priceKey: 'coingecko:' + chain.nativeCg });
+  let n = 0;
+  for (const t of Array.isArray(tokens) ? tokens : []) {
+    const tk = t && t.token; if (!tk || tk.type !== 'ERC-20') continue;
+    if (tk.reputation && tk.reputation !== 'ok') continue;        // explorer-flagged scam tokens
+    const contract = tk.address_hash || tk.address; if (!contract) continue;
+    const amount = units(t.value, tk.decimals); if (!(amount > 0)) continue;
+    if (++n > MAX_TOKENS_PER_WALLET_CHAIN) break;
+    items.push({ chain, wallet: w, symbol: tk.symbol || '?', name: tk.name || '', amount, contract, priceKey: chain.llama + ':' + contract.toLowerCase() });
+  }
+  return items;
+}
+async function loadBtc(w) {
+  let j, lastErr;
+  for (const api of BTC_APIS) {
+    try { j = await getJSON(api + w.addr); break; } catch (e) { lastErr = e; }
+  }
+  if (!j) throw lastErr;
+  const net = s => s ? (Number(s.funded_txo_sum) || 0) - (Number(s.spent_txo_sum) || 0) : 0;
+  const sats = net(j.chain_stats) + net(j.mempool_stats);   // confirmed plus unconfirmed
+  return sats > 0 ? [{ chain: BTC, wallet: w, symbol: 'BTC', name: 'BTC', amount: sats / 1e8, contract: null, priceKey: 'coingecko:bitcoin' }] : [];
+}
+async function loadPrices(keys) {
+  const prices = {};
+  const batches = [];
+  for (let i = 0; i < keys.length; i += PRICE_BATCH) batches.push(keys.slice(i, i + PRICE_BATCH));
+  await pool(batches.map(b => async () => {
+    const j = await getJSON('https://coins.llama.fi/prices/current/' + b.join(','));
+    for (const [k, v] of Object.entries(j.coins || {})) {
+      if (v && typeof v.price === 'number' && (v.confidence == null || v.confidence >= MIN_CONFIDENCE)) prices[k.toLowerCase()] = v.price;
+    }
+  }), 3);
+  return prices;
+}
+async function loadFx(prices) {              // USD per 1 EUR
+  try {
+    const j = await getJSON('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD');
+    if (j && j.rates && j.rates.USD > 0) return { usdPerEur: j.rates.USD, fxSource: 'ECB reference rate via frankfurter.dev' };
+  } catch (e) {}
+  const p = prices['coingecko:euro-coin'];
+  if (p > 0) return { usdPerEur: p, fxSource: 'EURC market price (ECB rate unavailable)' };
+  return { usdPerEur: null, fxSource: '' };
+}
+async function loadAll() {
+  const errors = [];
+  const chains = CHAINS.filter(c => cfg.chains.includes(c.id));
+  const btc = cfg.chains.includes(BTC.id) ? [BTC] : [];
+  const jobs = [];
+  for (const w of cfg.addresses) for (const c of isBtc(w.addr) ? btc : chains) jobs.push(async () => {
+    try { return c === BTC ? await loadBtc(w) : await loadWalletChain(w, c); }
+    catch (e) { errors.push(c.name + ' / ' + walletName(w) + ': ' + e.message); return []; }
+  });
+  const items = (await pool(jobs, 4)).flat();
+  const keys = [...new Set(items.map(i => i.priceKey).concat('coingecko:euro-coin'))];
+  let prices = {};
+  try { prices = await loadPrices(keys); } catch (e) { errors.push('Prices (DefiLlama): ' + e.message); }
+  const fx = await loadFx(prices);
+  const holdings = [], unpriced = [];
+  for (const it of items) {
+    const p = prices[it.priceKey];
+    if (p > 0) holdings.push({ ...it, priceUsd: p, valueUsd: p * it.amount });
+    else unpriced.push(it);
+  }
+  holdings.sort((a, b) => b.valueUsd - a.valueUsd);
+  return { holdings, unpriced, errors, at: new Date(), ...fx };
+}
+
+// ---- Rendering -----------------------------------------------------------
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+function rate() { return cfg.cur === 'EUR' && data && data.usdPerEur ? 1 / data.usdPerEur : 1; }
+function curCode() { return cfg.cur === 'EUR' && data && data.usdPerEur ? 'EUR' : 'USD'; }
+const money = (usd, digits) => new Intl.NumberFormat(undefined, { style: 'currency', currency: curCode(), maximumFractionDigits: digits ?? 2, minimumFractionDigits: digits ?? 2 }).format(usd * rate());
+function price(usd) { const v = usd * rate(); return new Intl.NumberFormat(undefined, { style: 'currency', currency: curCode(), maximumSignificantDigits: v < 1 ? 4 : undefined, maximumFractionDigits: v < 1 ? 8 : 2 }).format(v); }
+const amt = n => new Intl.NumberFormat(undefined, { maximumFractionDigits: n >= 1000 ? 0 : n >= 1 ? 4 : 8 }).format(n);
+const hkey = h => h.chain.id + ':' + h.wallet.addr.toLowerCase() + ':' + (h.contract || 'native').toLowerCase();
+
+function render() {
+  const errBox = $('errors'); errBox.replaceChildren();
+  if (!data) return;
+  for (const e of data.errors) errBox.append(el('div', { className: 'err', textContent: 'Could not load ' + e }));
+  if (cfg.cur === 'EUR' && !data.usdPerEur) errBox.append(el('div', { className: 'err', textContent: 'No EUR rate available; showing USD.' }));
+  $('summary').hidden = false;
+
+  const hidden = new Set(cfg.hidden);
+  const counted = data.holdings.filter(h => !hidden.has(hkey(h)));
+  const total = counted.reduce((s, h) => s + h.valueUsd, 0);
+  $('total').textContent = money(total);
+  $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin).';
+
+  const group = (keyFn, nameFn) => { const m = new Map(); for (const h of counted) { const k = keyFn(h); m.set(k, { name: nameFn(h), v: (m.get(k)?.v || 0) + h.valueUsd }); } return [...m.values()].sort((a, b) => b.v - a.v); };
+  const cards = (box, groups) => box.replaceChildren(...groups.map(g => el('div', { className: 'card' }, el('div', { className: 'k', textContent: g.name, title: g.name }), el('div', { className: 'v', textContent: money(g.v, 0) }), el('div', { className: 'muted', textContent: total ? (100 * g.v / total).toFixed(1) + '%' : '' }))));
+  cards($('byChain'), group(h => h.chain.id, h => h.chain.name));
+  $('walletBlock').hidden = cfg.addresses.length < 2;
+  cards($('byWallet'), group(h => h.wallet.addr.toLowerCase(), h => walletName(h.wallet)));
+
+  const minUsd = (Number(cfg.minValue) || 0) / rate();
+  const rows = []; let small = 0, smallSum = 0, nHidden = 0;
+  for (const h of data.holdings) {
+    const isHidden = hidden.has(hkey(h));
+    if (isHidden) { nHidden++; if (!showHidden) continue; }
+    else if (h.valueUsd < minUsd) { small++; smallSum += h.valueUsd; continue; }
+    const btn = el('button', { className: 'x', textContent: isHidden ? 'show' : '×', title: isHidden ? 'Include in totals again' : 'Hide and exclude from totals' });
+    btn.onclick = () => { const k = hkey(h); cfg.hidden = isHidden ? cfg.hidden.filter(x => x !== k) : cfg.hidden.concat(k); persist(); render(); };
+    const tr = el('tr', {},
+      el('td', { className: 'tok', title: h.contract || 'native coin' }, el('b', { textContent: h.symbol }), el('small', { textContent: h.name !== h.symbol ? h.name : '' })),
+      el('td', { className: 'l', textContent: h.chain.name }),
+      el('td', { className: 'l', textContent: walletName(h.wallet), title: h.wallet.addr }),
+      el('td', { textContent: amt(h.amount) }),
+      el('td', { textContent: price(h.priceUsd) }),
+      el('td', { textContent: money(h.valueUsd) }),
+      el('td', { textContent: isHidden || !total ? '–' : (100 * h.valueUsd / total).toFixed(1) + '%' }),
+      el('td', {}, btn));
+    if (isHidden) tr.style.opacity = .5;
+    rows.push(tr);
+  }
+  if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: 8, className: 'muted', textContent: 'No priced holdings found.' })));
+  $('rows').replaceChildren(...rows);
+
+  const below = $('belowTable'); below.replaceChildren();
+  if (small) below.append(small + ' holdings below the threshold (' + money(smallSum) + ' in total, included in the totals). ');
+  if (nHidden) { const a = el('a', { href: '#', textContent: showHidden ? 'Stop showing hidden' : 'Show ' + nHidden + ' hidden' }); a.onclick = e => { e.preventDefault(); showHidden = !showHidden; render(); }; below.append(a); }
+
+  $('unpricedBox').hidden = !data.unpriced.length;
+  $('unpricedSum').textContent = data.unpriced.length + ' tokens without a price (not in totals; mostly airdrop spam, but check for LP or vault tokens)';
+  $('unpriced').replaceChildren(...data.unpriced.slice(0, 300).map(u => el('tr', {},
+    el('td', { className: 'tok' }, el('b', { textContent: u.symbol }), el('small', { textContent: u.name })),
+    el('td', { className: 'l', textContent: u.chain.name }),
+    el('td', { className: 'l', textContent: walletName(u.wallet) }),
+    el('td', { textContent: amt(u.amount) }),
+    el('td', { className: 'l', textContent: u.contract || '' }))));
+}
+
+async function refresh() {
+  if (!cfg.addresses.length) { $('settings').hidden = false; $('status').textContent = 'Add an address to start.'; return; }
+  if (!cfg.chains.length) { $('settings').hidden = false; $('status').textContent = 'Select at least one chain.'; return; }
+  $('refresh').disabled = true; $('status').textContent = 'Loading…';
+  try { data = await loadAll(); $('status').textContent = 'Updated ' + data.at.toLocaleTimeString(); }
+  catch (e) { $('status').textContent = 'Failed: ' + e.message; }
+  $('refresh').disabled = false;
+  render();
+}
+
+// ---- Wiring --------------------------------------------------------------
+function fillSettings() {
+  $('addrs').value = cfg.addresses.map(a => a.addr + (a.label ? ' ' + a.label : '')).join('\n');
+  $('minv').value = cfg.minValue;
+  $('cur').value = cfg.cur;
+  $('chains').replaceChildren(...ALL_CHAINS.map(c => {
+    const cb = el('input', { type: 'checkbox', value: c.id, checked: cfg.chains.includes(c.id) });
+    return el('label', {}, cb, ' ' + c.name);
+  }));
+}
+$('toggleSettings').onclick = () => { $('settings').hidden = !$('settings').hidden; };
+$('save').onclick = () => {
+  const { list, bad } = parseAddresses($('addrs').value);
+  if (bad.length) { $('status').textContent = 'Not a valid address: ' + bad[0].slice(0, 30); return; }
+  cfg.addresses = list;
+  cfg.chains = [...document.querySelectorAll('#chains input:checked')].map(i => i.value);
+  cfg.minValue = Math.max(0, Number($('minv').value) || 0);
+  persist(); $('settings').hidden = true; refresh();
+};
+$('cur').onchange = () => { cfg.cur = $('cur').value; persist(); render(); };
+$('refresh').onclick = refresh;
+fillSettings();
+refresh();
+</script>
+</body>
+</html>

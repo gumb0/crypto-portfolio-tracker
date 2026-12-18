@@ -1,0 +1,49 @@
+# Crypto portfolio tracker
+
+One HTML page that reads the balances of your wallet addresses, prices them, and shows the total in EUR or USD.
+
+Open it here: https://gumb0.github.io/crypto-portfolio-tracker/
+
+There is no server, no account and no API key. Your addresses and settings are saved only in your browser (`localStorage`). They are not in this repository.
+
+## How to use it
+
+1. Open the page and click **Settings**.
+2. Paste your addresses, one per line. You can write a label after each address, for example `0x1234… main`.
+3. Tick the chains you want and click **Save and load**.
+
+The × on a row hides that holding and removes it from the total. Use it for airdropped tokens that have a price but cannot be sold.
+
+## What it reads
+
+| Chain | Source |
+|---|---|
+| Ethereum, Gnosis, Arbitrum, Optimism, Base, Polygon | [Blockscout](https://www.blockscout.com/) explorers |
+| Monad | the public node `rpc.monad.xyz`, with the [Monad](https://github.com/monad-crypto/token-list) and CoinGecko token lists |
+| Bitcoin | [mempool.space](https://mempool.space/), or blockstream.info if that fails |
+
+Prices come from [DefiLlama](https://defillama.com/). The EUR rate is the ECB reference rate from [frankfurter.dev](https://frankfurter.dev/).
+
+Your browser calls these services directly, so they see your addresses and your IP address.
+
+## Limits
+
+- Only tokens with a DefiLlama price count toward the total. The rest are in a closed list at the bottom of the page. This also keeps most spam tokens out.
+- On Monad, only MON and the tokens on the two token lists are found.
+- DeFi positions (staking, lending, liquidity pools) show up only if their receipt token has a price. Debts are not subtracted.
+- Bitcoin takes single addresses, not an xpub.
+- No NFTs, no exchange balances, no price history, no profit and loss.
+
+## Run it locally
+
+```
+python3 -m http.server 8817 --bind 127.0.0.1
+```
+
+Then open http://127.0.0.1:8817/. Settings are saved per address of the page, so the local copy and the GitHub Pages copy each keep their own list.
+
+`CLAUDE.md` has the notes on the design and on how each API was checked.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

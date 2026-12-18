@@ -1,0 +1,58 @@
+# Crypto portfolio tracker
+
+A single static HTML page that reads balances for a list of wallet addresses, prices them, and shows totals in EUR or USD. No build step, no backend, no dependencies, no API keys. Intended to be hosted on GitHub Pages.
+
+The page is `index.html`. Markup, styles and script are all in that one file.
+
+## Status
+
+Checked against the live APIs on 2026-12-18, with public addresses, from Chrome on `http://127.0.0.1` (a cross-origin page, like `github.io`):
+
+- All APIs in the table below answer with `access-control-allow-origin: *` and the format the code expects. A full load in the page finished with no errors.
+- Two Blockscout hosts had moved and were fixed: Gnosis is now `gnosisscan.io` (run by Blockscout, same API) and Optimism is `explorer.optimism.io`. The old names answer with a redirect that has no CORS header, so a browser refuses them.
+- `arbitrum.blockscout.com`, `base.blockscout.com`, `polygon.blockscout.com` and `gnosisscan.io` show a Cloudflare check to curl (HTTP 403) but work in a browser. Test these from a browser, not from a script.
+- `eth.blockscout.com` returned HTTP 500 on about one call in three that day. `getJSON` retries 429 and 5xx up to four times.
+- Monad and the Bitcoin checkbox were tested the same way (a public Monad holder, Bitcoin on and off, settings saved by the old version).
+- Not checked: loading from `file://`, and very large wallets (the `token-balances` call for an address with thousands of tokens on Ethereum timed out after 90 s).
+
+## Data sources
+
+| Purpose | API | Notes |
+|---|---|---|
+| EVM native balance | `https://{host}/api/v2/addresses/{addr}` (Blockscout) | `coin_balance` in wei. 404 is treated as zero (seen in practice: an unused address returns 200 with `coin_balance` "0"). |
+| EVM token balances | `https://{host}/api/v2/addresses/{addr}/token-balances` (Blockscout) | Returns an array of `{ token: { address_hash, decimals, symbol, name, type, reputation, ... }, value }`. One call returns every token, including NFTs and spam. |
+| Monad balances | `https://rpc.monad.xyz` (JSON-RPC POST) | One `eth_getBalance` plus one `eth_call` `balanceOf` per listed token, sent in batches. The node refuses more than 100 calls per request (`RPC_BATCH`). |
+| Monad token lists | `https://raw.githubusercontent.com/monad-crypto/token-list/main/tokenlist-mainnet.json`, `https://tokens.coingecko.com/monad/all.json` | Uniswap token-list format (`tokens[]` with `address`, `symbol`, `name`, `decimals`). About 280 tokens together. One list may fail; both failing is an error. |
+| Bitcoin balance | `https://mempool.space/api/address/{addr}`, fallback `https://blockstream.info/api/address/{addr}` | Balance = funded minus spent, summed over `chain_stats` and `mempool_stats`, in sats. |
+| Prices (USD) | `https://coins.llama.fi/prices/current/{keys}` (DefiLlama) | Keys are `{chain}:{contract}` or `coingecko:{id}`, comma-separated, batched 80 per request. |
+| EUR rate | `https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD` | ECB reference rate. Fallback: EURC market price from DefiLlama (`coingecko:euro-coin`). |
+
+Chains are defined in the `CHAINS` array at the top of the script: Ethereum, Gnosis, Arbitrum, Optimism, Base, Polygon, Monad. Each entry has the Blockscout host (or, for Monad, `rpc` and `tokenLists`), the DefiLlama chain name (Gnosis is `xdai`) and the CoinGecko id of the native coin. Bitcoin has its own checkbox (`btc` in `cfg.chains`). All are on by default. The current host of each chain is listed at `https://chains.blockscout.com/api/chains/{chainId}`.
+
+## Decisions and their reasons
+
+- **Blockscout instead of Etherscan.** Etherscan's endpoint that lists an address's token holdings (`addresstokenbalance`) is paid, and its free tier does not cover Gnosis, Optimism or Base. Blockscout needs no key and returns all balances in one call. Do not add an Etherscan dependency without a reason that outweighs this.
+- **Monad through an RPC node and token lists.** Blockscout has no Monad explorer (checked 2026-12-18: chain 143 is not in their registry). Routescan does not support the chain, and MonadVision and SocialScan block cross-origin calls. An RPC node cannot list the tokens of an address, so the page asks for the balance of each token on two public lists. A token that is on neither list is not found. Move Monad to a `host` entry if a keyless explorer API with CORS appears.
+- **No API keys in the page.** The page is public on GitHub Pages, so anything in it is public.
+- **Addresses are not in the repo.** Addresses, labels, chain selection, currency, threshold and hidden rows live in `localStorage` under the key `cryptoPortfolio.v1` (config field `v: 3`; v3 added `mon` and `btc` to `chains`, and older settings get both switched on). Keep the key, and migrate old saved settings if the shape changes.
+- **Only DefiLlama-priced tokens count toward totals.** Tokens with no price, or with DefiLlama `confidence` below 0.5, go into a collapsed "without a price" list. This is the main spam filter, together with dropping tokens whose Blockscout `reputation` is not `ok` and anything that is not `ERC-20`.
+- **Per-row hide.** The × on a row excludes that holding from totals, for airdropped tokens that carry a price but cannot be sold. Stored as `chainId:wallet:contract` keys in `cfg.hidden`.
+- **Token names and symbols are untrusted.** They come from arbitrary contracts. Rendering uses `textContent` and DOM construction only. Never put API strings into `innerHTML`.
+- **Amounts** are converted from integer strings by string slicing (`units()`), not by dividing a `Number`, to avoid precision loss on the integer part.
+
+## Known gaps
+
+- DeFi positions (staking, lending, LP, vaults) appear only if the receipt token has a DefiLlama price. Debts are never subtracted.
+- Bitcoin takes single addresses, not an xpub.
+- No NFTs, no non-EVM chains other than Bitcoin, no exchange balances.
+- On Monad, only MON and tokens on the two token lists are found.
+- No history, cost basis, or profit and loss. Current values only.
+- The same token held in several wallets or chains is shown as separate rows, not combined.
+- Wallets with more than 800 tokens on one chain have the list cut at 800 before pricing (`MAX_TOKENS_PER_WALLET_CHAIN`).
+
+## Working on it
+
+- Keep it a single file with plain, unminified JavaScript and no framework.
+- To check behavior without a browser, load the file in jsdom with `runScripts: 'dangerously'` and a stubbed `window.fetch`. Use an `http://` URL for the document, since jsdom refuses `localStorage` on `file://`.
+- The owner is in Germany; EUR is the default display currency.
+- "Other minor things" beyond Bitcoin may be added later. Nothing specific is planned yet.
