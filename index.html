@@ -73,7 +73,7 @@
   .hero .muted { font-size:14px; }
   #total { font:700 clamp(38px, 7vw, 60px)/1.1 var(--serif); margin-top:2px; overflow-wrap:anywhere; }
 
-  .charts { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap:16px; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap:16px; }
   .chart { display:flex; align-items:flex-start; justify-content:center; gap:22px; flex-wrap:wrap; }
   .donut { position:relative; flex:none; width:196px; height:196px; }
   .donut svg { display:block; width:100%; height:100%; }
@@ -170,6 +170,10 @@
         <h2 id="walletHead">By wallet</h2>
         <div class="chart" id="walletChart"></div>
       </section>
+      <section class="card" aria-labelledby="tokenHead">
+        <h2 id="tokenHead">By token</h2>
+        <div class="chart" id="tokenChart"></div>
+      </section>
     </div>
     <section class="card holdings" aria-labelledby="holdHead">
       <div class="hold-head">
@@ -235,7 +239,7 @@ try {
 const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} };
 let data = null;        // { holdings, unpriced, usdPerEur, fxSource, at }
 let showHidden = false;
-let filter = { chain: null, wallet: null };   // set by a click on a chart; narrows the holdings table
+let filter = { chain: null, wallet: null, token: null };   // set by a click on a chart; narrows the holdings table
 let refocus = null;     // CSS selector of the button to focus again after the page is drawn anew
 const expanded = new Set();   // token groups that are open in the holdings table
 
@@ -408,7 +412,8 @@ const hkey = h => h.chain.id + ':' + h.wallet.addr.toLowerCase() + ':' + (h.cont
 
 // ---- Charts --------------------------------------------------------------
 // One donut chart with a legend. `groups` is [{ key, name, v, slot }]; slot picks the colour
-// (--s1 to --s8), and slot -1 is the grey "other" group, which cannot be clicked.
+// (--s1 to --s8), and slot -1 is the grey "other" group, which cannot be clicked. `count` is the
+// number of groups before small ones were joined into "other".
 // A click on a slice or a legend row calls onPick(key, fromLegend).
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const RING_OUT = 96, RING_IN = 62;           // radii in a 200 x 200 drawing
@@ -420,7 +425,7 @@ function ringPath(a0, a1) {                  // angles in radians, clockwise fro
   const big = a1 - a0 > Math.PI ? 1 : 0;
   return `M${pt(R, a0)}A${R} ${R} 0 ${big} 1 ${pt(R, a1)}L${pt(r, a1)}A${r} ${r} 0 ${big} 0 ${pt(r, a0)}Z`;
 }
-function drawChart(box, groups, total, selected, unit, onPick) {
+function drawChart(box, groups, count, total, selected, unit, onPick) {
   const colour = g => g.slot < 0 ? 'var(--other)' : 'var(--s' + (g.slot + 1) + ')';
   const pct = g => (100 * g.v / total).toFixed(1) + '%';
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -434,8 +439,8 @@ function drawChart(box, groups, total, selected, unit, onPick) {
     box.classList.toggle('active', !!g);
     for (const [k, p] of parts) { p.path.classList.toggle('on', k === key); p.row.classList.toggle('on', k === key); }
     top.textContent = g ? g.name : '';
-    big.textContent = g ? pct(g) : groups.length;
-    bottom.textContent = g ? money(g.v, 0) : unit + (groups.length === 1 ? '' : 's');
+    big.textContent = g ? pct(g) : count;
+    bottom.textContent = g ? money(g.v, 0) : unit + (count === 1 ? '' : 's');
   };
   const rest = () => show(selected);         // back to the selected slice, or to the plain count
 
@@ -491,20 +496,40 @@ function render() {
   $('total').textContent = money(total);
   $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin).';
 
-  const group = (keyFn, nameFn) => { const m = new Map(); for (const h of counted) { const k = keyFn(h); m.set(k, { key: k, name: nameFn(h), v: (m.get(k)?.v || 0) + h.valueUsd }); } return [...m.values()].filter(g => g.v > 0).sort((a, b) => b.v - a.v); };
-  // A colour belongs to a chain or a wallet, not to its rank: chains use their place in ALL_CHAINS,
-  // wallets their place in the address list.
-  const chainGroups = group(h => h.chain.id, h => h.chain.name).map(g => ({ ...g, slot: ALL_CHAINS.findIndex(c => c.id === g.key) }));
-  let walletGroups = group(h => wkey(h.wallet.addr), h => walletName(h.wallet));
-  if (walletGroups.length > 8) {             // only eight colours: the smallest wallets become one grey slice
-    const tail = walletGroups.slice(7);
-    walletGroups = walletGroups.slice(0, 7).concat({ key: 'other', name: tail.length + ' smaller wallets', v: tail.reduce((s, g) => s + g.v, 0), slot: -1 });
+  // Which token a holding belongs to: same symbol and nearly the same price. The price test keeps a
+  // token that only copies a well-known symbol out of the group. `holdings` is sorted by value, so
+  // the first holding of a token is its largest one; it gives the token its key and its price.
+  const tokens = [], tokenOf = new Map();    // tokenOf: holding key -> token key
+  for (const h of holdings) {
+    const sym = h.symbol.toUpperCase();
+    let t = tokens.find(x => x.sym === sym && Math.abs(h.priceUsd - x.price) <= 0.02 * x.price);
+    if (!t) tokens.push(t = { key: sym + '@' + hkey(h), sym, price: h.priceUsd });
+    tokenOf.set(hkey(h), t.key);
   }
+
+  const group = (keyFn, nameFn) => { const m = new Map(); for (const h of counted) { const k = keyFn(h); m.set(k, { key: k, name: m.get(k)?.name ?? nameFn(h), v: (m.get(k)?.v || 0) + h.valueUsd }); } return [...m.values()].filter(g => g.v > 0).sort((a, b) => b.v - a.v); };
+  // There are only eight colours: past eight groups, the smallest ones become one grey slice.
+  // The others get their colour from `place`, which sorts them in an order that does not depend on value.
+  const colour = (groups, word, place) => {
+    const tail = groups.length > 8 ? groups.slice(7) : [];
+    const kept = groups.slice(0, groups.length - tail.length);
+    const sorted = [...kept].sort(place);
+    const out = kept.map(g => ({ ...g, slot: sorted.indexOf(g) }));
+    if (tail.length) out.push({ key: 'other', name: tail.length + ' smaller ' + word, v: tail.reduce((s, g) => s + g.v, 0), slot: -1 });
+    return out;
+  };
+  // A colour belongs to a chain, wallet or token, not to its rank: chains use their place in ALL_CHAINS,
+  // wallets their place in the address list, tokens the alphabet.
+  const chainAll = group(h => h.chain.id, h => h.chain.name);
+  const chainGroups = chainAll.map(g => ({ ...g, slot: ALL_CHAINS.findIndex(c => c.id === g.key) }));
   const order = cfg.addresses.map(a => wkey(a.addr));
-  const byOrder = walletGroups.filter(g => g.slot !== -1).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
-  walletGroups = walletGroups.map(g => g.slot === -1 ? g : { ...g, slot: byOrder.indexOf(g) });
+  const walletAll = group(h => wkey(h.wallet.addr), h => walletName(h.wallet));
+  const walletGroups = colour(walletAll, 'wallets', (a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  const tokenAll = group(h => tokenOf.get(hkey(h)), h => h.symbol);
+  const tokenGroups = colour(tokenAll, 'tokens', (a, b) => a.key < b.key ? -1 : 1);
   if (!chainGroups.some(g => g.key === filter.chain)) filter.chain = null;
   if (!walletGroups.some(g => g.key === filter.wallet && g.slot >= 0)) filter.wallet = null;
+  if (!tokenGroups.some(g => g.key === filter.token && g.slot >= 0)) filter.token = null;
   const pick = (kind, chartId) => (key, fromLegend) => {   // the legend button is rebuilt by render(), so give it the focus back
     filter[kind] = filter[kind] === key ? null : key;
     refocus = fromLegend ? '#' + chartId + ' .leg[data-k="' + CSS.escape(key) + '"]' : null;
@@ -513,21 +538,22 @@ function render() {
   $('charts').hidden = !(total > 0);
   $('walletBlock').hidden = on.size < 2;
   if (total > 0) {
-    drawChart($('chainChart'), chainGroups, total, filter.chain, 'chain', pick('chain', 'chainChart'));
-    drawChart($('walletChart'), walletGroups, total, filter.wallet, 'wallet', pick('wallet', 'walletChart'));
+    drawChart($('chainChart'), chainGroups, chainAll.length, total, filter.chain, 'chain', pick('chain', 'chainChart'));
+    drawChart($('walletChart'), walletGroups, walletAll.length, total, filter.wallet, 'wallet', pick('wallet', 'walletChart'));
+    drawChart($('tokenChart'), tokenGroups, tokenAll.length, total, filter.token, 'token', pick('token', 'tokenChart'));
   }
 
-  const picked = [filter.chain && chainGroups.find(g => g.key === filter.chain).name, filter.wallet && walletGroups.find(g => g.key === filter.wallet).name].filter(Boolean);
+  const picked = [filter.chain && chainGroups.find(g => g.key === filter.chain).name, filter.wallet && walletGroups.find(g => g.key === filter.wallet).name, filter.token && tokenGroups.find(g => g.key === filter.token).name].filter(Boolean);
   const note = $('filterNote'); note.hidden = !picked.length; note.replaceChildren();
   if (picked.length) {
     const all = el('a', { href: '#', textContent: 'Show all' });
-    all.onclick = e => { e.preventDefault(); filter = { chain: null, wallet: null }; render(); };
+    all.onclick = e => { e.preventDefault(); filter = { chain: null, wallet: null, token: null }; render(); };
     note.append('Showing only ' + picked.join(', ') + '. ', all);
   }
 
   const minUsd = (Number(cfg.minValue) || 0) / rate();
   const share = v => total ? (100 * v / total).toFixed(1) + '%' : '–';
-  const inFilter = h => (!filter.chain || h.chain.id === filter.chain) && (!filter.wallet || wkey(h.wallet.addr) === filter.wallet);
+  const inFilter = h => (!filter.chain || h.chain.id === filter.chain) && (!filter.wallet || wkey(h.wallet.addr) === filter.wallet) && (!filter.token || tokenOf.get(hkey(h)) === filter.token);
   const shown = holdings.filter(h => inFilter(h) && !hidden.has(hkey(h)));
   const hiddenOnes = holdings.filter(h => inFilter(h) && hidden.has(hkey(h)));
   const gap = () => cfg.group ? el('span', { className: 'tgap' }) : '';   // keeps token names in one line with the grouped rows
@@ -547,14 +573,12 @@ function render() {
     if (isHidden) tr.className = 'off'; else if (isSub) tr.className = 'sub';
     return tr;
   };
-  // Group by token: same symbol and nearly the same price. The price test keeps a token that only
-  // copies a well-known symbol out of the group. `shown` is sorted by value, so the first holding
-  // of a group is its largest one and gives the group its price.
-  let groups = [];
+  // The table rows: one per token when grouping is on, else one per holding.
+  const groups = [], byKey = new Map();
   for (const h of shown) {
-    const sym = h.symbol.toUpperCase();
-    let g = cfg.group && groups.find(x => x.sym === sym && Math.abs(h.priceUsd - x.price) <= 0.02 * x.price);
-    if (!g) groups.push(g = { key: sym + '@' + hkey(h), sym, price: h.priceUsd, items: [], v: 0, amount: 0 });
+    const key = cfg.group ? tokenOf.get(hkey(h)) : hkey(h);
+    let g = byKey.get(key);
+    if (!g) { g = { key, price: h.priceUsd, items: [], v: 0, amount: 0 }; byKey.set(key, g); groups.push(g); }
     g.items.push(h); g.v += h.valueUsd; g.amount += h.amount;
   }
   groups.sort((a, b) => b.v - a.v);

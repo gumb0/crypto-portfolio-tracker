@@ -18,7 +18,7 @@ The page reads balances and prices only when you click **Refresh**, or when you 
 
 With **Group by token** ticked, a token held in several wallets or chains is one row. Click the row to see each place.
 
-Click a slice of a chart, or a row of its legend, to show only that chain or wallet in the table. Click it again to show everything.
+There are three charts: by chain, by wallet and by token. Click a slice of a chart, or a row of its legend, to show only that chain, wallet or token in the table. Click it again to show everything.
 
 The × on a row hides that holding and removes it from the total. Use it for airdropped tokens that have a price but cannot be sold.
 

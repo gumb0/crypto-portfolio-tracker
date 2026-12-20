@@ -47,8 +47,8 @@ Chains are defined in the `CHAINS` array at the top of the script: Ethereum, Gno
 
 - **Fonts are a system stack, not a web font.** Headings and the large numbers use Charter (`Charter` on Apple systems, `Bitstream Charter` on Linux, then Sitka, Cambria, Georgia). Body text uses `system-ui`. A web font would be a second file or a call to a font host, and both break a rule above.
 - **Colours** are CSS variables at the top of the style block: a green ledger-paper set for light and a dark set under `prefers-color-scheme: dark`.
-- **Charts.** "By chain" and "By wallet" are donut charts drawn as SVG by `drawChart()`. A click on a slice or on a legend row filters the holdings table (`filter.chain`, `filter.wallet`); a second click removes the filter. The legend shows every value as text, so nothing is readable by colour alone.
-- **Chart colours** are `--s1` to `--s8`. The order was checked for colour-blind safety on both card colours; do not reorder them or add a ninth. A colour belongs to a chain (its place in `ALL_CHAINS`) or a wallet (its place in the address list), not to its rank. With more than eight wallets, the smallest ones become one grey slice.
+- **Charts.** "By chain", "By wallet" and "By token" are donut charts drawn as SVG by `drawChart()`. A click on a slice or on a legend row filters the holdings table (`filter.chain`, `filter.wallet`, `filter.token`); a second click removes the filter. The token chart and the grouped table use the same grouping (`tokenOf` in `render()`). The legend shows every value as text, so nothing is readable by colour alone.
+- **Chart colours** are `--s1` to `--s8`. The order was checked for colour-blind safety on both card colours; do not reorder them or add a ninth. A colour belongs to a chain (its place in `ALL_CHAINS`), a wallet (its place in the address list) or a token (alphabetical order of the tokens shown), not to its rank. With more than eight wallets or tokens, the smallest ones become one grey slice.
 - A ninth chain needs a decision first: there are eight colours and eight chains (Bitcoin included).
 
 ## Known gaps
