@@ -14,7 +14,7 @@ There is no server, no account and no API key. Your addresses, settings and the 
 
 Untick a wallet to leave it out of the totals without deleting it.
 
-The page reads balances and prices only when you click **Refresh**, or when you save a wallet or chain that has no balances loaded yet. When you open it again, it shows the last result and the time it was loaded.
+The page reads balances and prices only when you click **Refresh**, or when you save a wallet or chain that has no balances loaded yet. When you open it again, it shows the last result and the date and time it was loaded.
 
 With **Group by token** ticked, a token held in several wallets or chains is one row. Click the row to see each place.
 

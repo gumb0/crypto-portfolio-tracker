@@ -630,9 +630,8 @@ function render() {
 // ---- Last result ---------------------------------------------------------
 // The page loads from the network only when a button is pressed. Between visits it shows the
 // last result, kept in localStorage. Chains are saved by id and looked up again when read.
-function updatedText() {
-  const sameDay = data.at.toDateString() === new Date().toDateString();
-  return 'Updated ' + (sameDay ? data.at.toLocaleTimeString() : data.at.toLocaleString());
+function updatedText() {                     // always with the date: the result can be days old
+  return 'Updated ' + data.at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 function saveData() {
   const flat = list => list.map(h => ({ ...h, chain: h.chain.id }));
