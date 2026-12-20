@@ -227,6 +227,8 @@ const BTC = { id:'btc', name:'Bitcoin', kind:'btc', native:'BTC', nativeCg:'bitc
 // Fuel: the node lists every asset of an address. Symbol and decimals come from Fuel's list of
 // verified assets; an asset that is not on that list is left out.
 const FUEL = { id:'fuel', name:'Fuel', kind:'fuel', llama:'fuel', api:'https://mainnet.fuel.network/v1/graphql', assets:'https://verified-assets.fuel.network/assets.json' };
+// Babylon: only the BABY coin that is not staked, read from a public node.
+const BABYLON = { id:'bbn', name:'Babylon', kind:'babylon', native:'BABY', nativeCg:'babylon', node:'https://babylon-rest.publicnode.com' };
 // Avail: only the AVAIL coin, read from the account record of a public node.
 const AVAIL = { id:'avail', name:'Avail', kind:'avail', native:'AVAIL', nativeCg:'avail', node:'https://mainnet-rpc.avail.so/rpc' };
 const BTC_APIS = ['https://mempool.space/api/address/', 'https://blockstream.info/api/address/'];  // same response format; second is the fallback
@@ -239,17 +241,19 @@ const DATA_KEY = 'cryptoPortfolio.data.v1';   // the last loaded balances and pr
 const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 const BTC_RE = /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
 const FUEL_RE = /^0x[0-9a-fA-F]{64}$/;
+const BABYLON_RE = /^bbn1[02-9ac-hj-np-z]{38}$/;
 
 // ---- State ---------------------------------------------------------------
 const $ = id => document.getElementById(id);
-const ALL_CHAINS = CHAINS.concat(BTC, FUEL, AVAIL);   // everything that has a checkbox in the settings
-let cfg = { v: 4, addresses: [], chains: ALL_CHAINS.map(c => c.id), cur: 'EUR', minValue: 1, hidden: [], group: true };
+const ALL_CHAINS = CHAINS.concat(BTC, FUEL, AVAIL, BABYLON);   // everything that has a checkbox in the settings
+let cfg = { v: 5, addresses: [], chains: ALL_CHAINS.map(c => c.id), cur: 'EUR', minValue: 1, hidden: [], group: true };
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
   if (!(saved.v >= 2)) delete saved.chains;      // settings saved before all chains became the default
   if (saved.chains && saved.v < 3) saved.chains = saved.chains.concat('mon', 'btc');   // added in v3; Bitcoin was always on before
   if (saved.chains && saved.v < 4) saved.chains = saved.chains.concat('fuel', 'avail');   // added in v4
-  Object.assign(cfg, saved, { v: 4 });
+  if (saved.chains && saved.v < 5) saved.chains = saved.chains.concat('bbn');             // added in v5
+  Object.assign(cfg, saved, { v: 5 });
 } catch (e) {}
 const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} };
 let data = null;        // { holdings, unpriced, usdPerEur, fxSource, at }
@@ -345,8 +349,8 @@ function ss58Key(addr) {
   const sum = blake2b(Uint8Array.from([...new TextEncoder().encode('SS58PRE'), ...bytes.subarray(0, 33)]), 64);
   return sum[0] === bytes[33] && sum[1] === bytes[34] ? bytes.subarray(1, 33) : null;
 }
-function addrKind(a) {                       // 'evm', 'fuel', 'btc' or 'avail'; null if it is no address we know
-  return EVM_RE.test(a) ? 'evm' : FUEL_RE.test(a) ? 'fuel' : BTC_RE.test(a) ? 'btc' : a.length > 40 && ss58Key(a) ? 'avail' : null;
+function addrKind(a) {                       // 'evm', 'fuel', 'btc', 'babylon' or 'avail'; null if it is no address we know
+  return EVM_RE.test(a) ? 'evm' : FUEL_RE.test(a) ? 'fuel' : BTC_RE.test(a) ? 'btc' : BABYLON_RE.test(a) ? 'babylon' : a.length > 40 && ss58Key(a) ? 'avail' : null;
 }
 const wkey = addr => addr.toLowerCase();    // one key per wallet, for comparing and for saved data
 function parseLine(line) {                   // "address" or "address label" -> { addr, label }, or null
@@ -473,7 +477,13 @@ async function loadAvail(w, chain) {
   const amount = units((u128(16) + u128(32)).toString(), 18);   // free plus reserved; staked coins stay in "free"
   return amount > 0 ? [{ chain, wallet: w, symbol: chain.native, name: chain.native, amount, contract: null, priceKey: 'coingecko:' + chain.nativeCg }] : [];
 }
-const LOADERS = { btc: loadBtc, fuel: loadFuel, avail: loadAvail };   // by chain kind; EVM chains use loadWalletChain
+async function loadBabylon(w, chain) {
+  const j = await getJSON(chain.node + '/cosmos/bank/v1beta1/balances/' + w.addr);
+  const coin = (j.balances || []).find(b => b.denom === 'ubbn');   // 1 BABY = 1,000,000 ubbn
+  const amount = coin ? units(coin.amount, 6) : 0;
+  return amount > 0 ? [{ chain, wallet: w, symbol: chain.native, name: chain.native, amount, contract: null, priceKey: 'coingecko:' + chain.nativeCg }] : [];
+}
+const LOADERS = { btc: loadBtc, fuel: loadFuel, avail: loadAvail, babylon: loadBabylon };   // by chain kind; EVM chains use loadWalletChain
 async function loadPrices(keys) {
   const prices = {};
   const batches = [];
@@ -641,7 +651,7 @@ function render() {
   const counted = holdings.filter(h => !hidden.has(hkey(h)));
   const total = counted.reduce((s, h) => s + h.valueUsd, 0);
   $('total').textContent = money(total);
-  $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout, confirmed on chain through publicnode.com (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin), mainnet.fuel.network (Fuel), mainnet-rpc.avail.so (Avail).';
+  $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout, confirmed on chain through publicnode.com (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin), mainnet.fuel.network (Fuel), mainnet-rpc.avail.so (Avail), publicnode.com (Babylon).';
 
   // Which token a holding belongs to: same symbol and nearly the same price. The price test keeps a
   // token that only copies a well-known symbol out of the group. `holdings` is sorted by value, so
@@ -820,7 +830,7 @@ function walletRow(w) {                      // one row of the wallet list in th
   show.setAttribute('aria-label', 'Include this wallet');
   const label = el('input', { type: 'text', className: 'wlabel', value: w.label || '', placeholder: 'Label', maxLength: 40 });
   label.setAttribute('aria-label', 'Wallet label');
-  const addr = el('input', { type: 'text', className: 'waddr', value: w.addr || '', placeholder: '0x…, bc1… or 5…', spellcheck: false, autocomplete: 'off' });
+  const addr = el('input', { type: 'text', className: 'waddr', value: w.addr || '', placeholder: '0x…, bc1…, 5… or bbn1…', spellcheck: false, autocomplete: 'off' });
   addr.setAttribute('aria-label', 'Wallet address');
   const del = el('button', { type: 'button', className: 'x', textContent: '×', title: 'Remove this wallet' });
   del.setAttribute('aria-label', 'Remove this wallet');
@@ -845,7 +855,7 @@ function readWallets() {                     // the wallet rows as a list, or nu
     if (!a && !l) continue;                  // an empty row is not an error
     const p = parseLine(a);                  // also accepts "address label" typed into the address field
     let problem = '';
-    if (!p) problem = 'This is not an EVM, Bitcoin, Fuel or Avail address.';
+    if (!p) problem = 'This is not an EVM, Bitcoin, Fuel, Avail or Babylon address.';
     else if (seen.has(wkey(p.addr))) problem = 'This address is already in the list.';
     if (problem) { ok = false; addr.setAttribute('aria-invalid', 'true'); row.append(el('div', { className: 'werr', textContent: problem })); continue; }
     seen.add(wkey(p.addr));

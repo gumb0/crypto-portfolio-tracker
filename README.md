@@ -31,6 +31,7 @@ The × on a row hides that holding and removes it from the total. Use it for air
 | Bitcoin | [mempool.space](https://mempool.space/), or blockstream.info if that fails |
 | Fuel | the public node `mainnet.fuel.network`, with Fuel's [verified asset list](https://github.com/FuelLabs/verified-assets) |
 | Avail | the public node `mainnet-rpc.avail.so` |
+| Babylon | the public node `babylon-rest.publicnode.com` |
 
 Prices come from [DefiLlama](https://defillama.com/). The EUR rate is the ECB reference rate from [frankfurter.dev](https://frankfurter.dev/).
 
@@ -44,6 +45,7 @@ Your browser calls these services directly, so they see your addresses and your 
 - Bitcoin takes single addresses, not an xpub.
 - On Fuel, only assets on the verified list are shown. A Fuel address is `0x` followed by 64 hex digits.
 - On Avail, only the AVAIL coin is read. Coins in a nomination pool are not counted.
+- On Babylon, only BABY that is not staked is read.
 - No NFTs, no exchange balances, no price history, no profit and loss.
 
 ## Run it locally
