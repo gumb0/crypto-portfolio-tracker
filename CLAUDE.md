@@ -40,6 +40,14 @@ Chains are defined in the `CHAINS` array at the top of the script: Ethereum, Gno
 - **Token names and symbols are untrusted.** They come from arbitrary contracts. Rendering uses `textContent` and DOM construction only. Never put API strings into `innerHTML`.
 - **Amounts** are converted from integer strings by string slicing (`units()`), not by dividing a `Number`, to avoid precision loss on the integer part.
 
+## Look and charts
+
+- **Fonts are a system stack, not a web font.** Headings and the large numbers use Charter (`Charter` on Apple systems, `Bitstream Charter` on Linux, then Sitka, Cambria, Georgia). Body text uses `system-ui`. A web font would be a second file or a call to a font host, and both break a rule above.
+- **Colours** are CSS variables at the top of the style block: a green ledger-paper set for light and a dark set under `prefers-color-scheme: dark`.
+- **Charts.** "By chain" and "By wallet" are donut charts drawn as SVG by `drawChart()`. A click on a slice or on a legend row filters the holdings table (`filter.chain`, `filter.wallet`); a second click removes the filter. The legend shows every value as text, so nothing is readable by colour alone.
+- **Chart colours** are `--s1` to `--s8`. The order was checked for colour-blind safety on both card colours; do not reorder them or add a ninth. A colour belongs to a chain (its place in `ALL_CHAINS`) or a wallet (its place in the address list), not to its rank. With more than eight wallets, the smallest ones become one grey slice.
+- A ninth chain needs a decision first: there are eight colours and eight chains (Bitcoin included).
+
 ## Known gaps
 
 - DeFi positions (staking, lending, LP, vaults) appear only if the receipt token has a DefiLlama price. Debts are never subtracted.

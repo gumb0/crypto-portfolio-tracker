@@ -5,43 +5,103 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crypto portfolio</title>
 <style>
-  :root { --bg:#f6f6f4; --card:#fff; --text:#1c1c1a; --muted:#6b6b66; --line:#e2e2dd; --accent:#1f5fbf; --bad:#b3261e; }
+  /* Colours: green ledger paper. The eight --s* colours are the chart series, checked for
+     colour-blind safety in this order on both card surfaces; do not reorder them. */
+  :root {
+    color-scheme: light dark;
+    --bg:#edf1e8; --card:#f9fbf6; --text:#17231c; --muted:#56655b; --line:#d2dbcd; --wash:#eef3ea;
+    --accent:#1d6a45; --on-accent:#f9fbf6; --bad:#a3301d; --other:#9aa69d;
+    --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#ec4647;
+    --serif: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#161615; --card:#1f1f1e; --text:#ecece8; --muted:#9a9a94; --line:#33332f; --accent:#7fb0ff; --bad:#ff8a80; }
+    :root {
+      --bg:#0f1511; --card:#18201b; --text:#e3eae1; --muted:#96a399; --line:#2b362e; --wash:#1f2922;
+      --accent:#74c79b; --on-accent:#0f1511; --bad:#ff9482; --other:#5f6b63;
+      --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
+    }
   }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width:1100px; margin:0 auto; padding:24px 16px 64px; }
-  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
-  h1 { font-size:20px; margin:0; }
-  h2 { font-size:14px; margin:24px 0 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 var(--sans); }
+  main { max-width:1120px; margin:0 auto; padding:28px 20px 72px; }
+  header { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  h1 { font:700 26px/1.2 var(--serif); margin:0 6px 0 0; }
+  h2 { font:700 20px/1.25 var(--serif); margin:0 0 12px; }
   .spacer { flex:1; }
   .muted { color:var(--muted); }
-  button, select, input, textarea { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
-  button { cursor:pointer; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  @media (prefers-color-scheme: dark) { button.primary { color:#10100f; } }
-  button:disabled { opacity:.5; cursor:default; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; }
-  .cards .k { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .cards .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
-  #total { font-size:34px; font-weight:700; font-variant-numeric:tabular-nums; }
-  textarea { width:100%; min-height:90px; font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12.5px; }
-  .chains { display:flex; flex-wrap:wrap; gap:6px 16px; margin:8px 0; }
-  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:10px; }
-  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
-  th, td { padding:7px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
-  th { font-size:12px; color:var(--muted); font-weight:600; }
-  th:first-child, td:first-child, th.l, td.l { text-align:left; }
-  td.tok { max-width:260px; overflow:hidden; text-overflow:ellipsis; }
-  td.tok small { color:var(--muted); margin-left:6px; }
-  .tablewrap { overflow-x:auto; }
-  .x { border:0; background:none; color:var(--muted); padding:0 4px; }
-  .err { color:var(--bad); margin:4px 0; }
-  details { margin-top:14px; }
-  summary { cursor:pointer; color:var(--muted); }
+  .note { color:var(--muted); font-size:13.5px; max-width:78ch; margin:10px 0 0; }
   a { color:var(--accent); }
+
+  button, select, input, textarea { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:7px; padding:7px 12px; }
+  button, select { cursor:pointer; min-height:36px; }
+  button:hover:not(:disabled), select:hover { border-color:var(--muted); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
+  button:disabled { opacity:.55; cursor:default; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  input[type=checkbox] { accent-color:var(--accent); width:16px; height:16px; padding:0; vertical-align:-2px; }
+
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  #settings { margin-top:18px; }
+  #settings label { display:inline-block; }
+  textarea { display:block; width:100%; min-height:104px; margin-top:8px; font-family:var(--mono); font-size:13.5px; line-height:1.6; }
+  .chains { display:flex; flex-wrap:wrap; gap:8px 20px; margin:14px 0 4px; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  #minv { width:78px; margin:0 4px; }
+
+  #errors:not(:empty) { margin-top:18px; }
+  .err { color:var(--bad); margin:4px 0; }
+
+  /* The total sits on the page itself; the charts and the table are on cards. */
+  .hero { margin:34px 0 28px; }
+  .hero .muted { font-size:14px; }
+  #total { font:700 clamp(38px, 7vw, 60px)/1.1 var(--serif); margin-top:2px; overflow-wrap:anywhere; }
+
+  .charts { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap:16px; }
+  .chart { display:flex; align-items:flex-start; justify-content:center; gap:22px; flex-wrap:wrap; }
+  .donut { position:relative; flex:none; width:196px; height:196px; }
+  .donut svg { display:block; width:100%; height:100%; }
+  .donut path { stroke:var(--card); stroke-width:2; stroke-linejoin:round; cursor:pointer; }
+  .donut path.static { cursor:default; }
+  /* 104px wide: it must stay inside the hole of the ring (124px across) with room to spare */
+  .center { position:absolute; left:50%; top:50%; width:104px; transform:translate(-50%, -50%); text-align:center; pointer-events:none; }
+  .center .big { font:700 28px/1.15 var(--serif); }
+  .center .sm { font-size:13px; line-height:1.3; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .legend { flex:1 1 220px; min-width:0; display:grid; gap:2px; align-content:start; }
+  .leg { display:grid; grid-template-columns:10px minmax(0, 1fr) auto 3.4em; gap:10px; align-items:center; width:100%; min-height:34px; padding:4px 8px; border:0; border-radius:7px; background:none; text-align:left; font-variant-numeric:tabular-nums; }
+  div.leg { cursor:default; }
+  button.leg:hover, .leg.on { background:var(--wash); }
+  .leg[aria-pressed=true] { background:var(--wash); box-shadow:inset 0 0 0 1px var(--muted); }
+  .leg .sw { width:10px; height:10px; border-radius:3px; }
+  .leg .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .leg .val { font-weight:600; }
+  .leg .pct { color:var(--muted); text-align:right; }
+  .chart.active path:not(.on) { opacity:.3; }
+  @media (prefers-reduced-motion: no-preference) { .donut path { transition:opacity .12s ease-out; } }
+
+  .holdings { margin-top:16px; }
+  #filterNote { margin:-4px 0 10px; }
+  .tablewrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th { font-size:13px; color:var(--muted); font-weight:600; }
+  tbody tr:hover { background:var(--wash); }
+  tbody tr:last-child td { border-bottom:0; }
+  th:first-child, td:first-child, th.l, td.l { text-align:left; }
+  td.tok { max-width:280px; overflow:hidden; text-overflow:ellipsis; }
+  td.tok small { color:var(--muted); margin-left:8px; font-size:13px; }
+  td.val { font-weight:600; }
+  td.contract { font-family:var(--mono); font-size:13px; }
+  td.act { padding:2px 4px; width:1%; }
+  tr.off { opacity:.55; }
+  .x { border:0; background:none; color:var(--muted); min-width:32px; min-height:32px; padding:0 6px; border-radius:7px; font-size:16px; line-height:1; }
+  .x:hover { background:var(--line); color:var(--text); }
+  @media (pointer: coarse) { .x { min-width:44px; min-height:44px; } button, select { min-height:44px; } .leg { min-height:44px; } }
+  #belowTable:not(:empty) { margin-top:12px; font-size:13.5px; }
+  details { margin-top:18px; }
+  summary { cursor:pointer; color:var(--muted); padding:6px 0; }
+  details .card { margin-top:8px; }
 </style>
 </head>
 <body>
@@ -50,44 +110,54 @@
     <h1>Crypto portfolio</h1>
     <span id="status" class="muted"></span>
     <span class="spacer"></span>
-    <select id="cur" title="Display currency"><option>EUR</option><option>USD</option></select>
+    <select id="cur" aria-label="Display currency"><option>EUR</option><option>USD</option></select>
     <button id="refresh" class="primary">Refresh</button>
-    <button id="toggleSettings">Settings</button>
+    <button id="toggleSettings" aria-expanded="false" aria-controls="settings">Settings</button>
   </header>
 
   <section id="settings" class="card" hidden>
-    <label for="addrs"><b>Addresses</b> <span class="muted">— EVM (0x…) or Bitcoin, one per line, optional label after the address</span></label>
+    <label for="addrs"><b>Addresses</b> <span class="muted">EVM (0x…) or Bitcoin, one per line, with an optional label after the address</span></label>
     <textarea id="addrs" spellcheck="false" placeholder="0x1234…abcd main&#10;0xabcd…1234 gnosis pay&#10;bc1q… cold storage"></textarea>
     <div class="chains" id="chains"></div>
     <div class="row">
-      <label>Hide holdings worth less than <input id="minv" type="number" min="0" step="0.5" style="width:70px"> (display currency)</label>
+      <label>Hide holdings worth less than <input id="minv" type="number" min="0" step="0.5"> (display currency)</label>
       <span class="spacer"></span>
       <button id="save" class="primary">Save and load</button>
     </div>
-    <p class="muted" style="margin:10px 0 0">Settings are stored only in this browser (localStorage). EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
+    <p class="note">Settings are stored only in this browser (localStorage). EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
   </section>
 
   <div id="errors"></div>
 
   <section id="summary" hidden>
-    <div class="card" style="margin-top:16px">
-      <div class="muted">Total</div>
+    <div class="hero">
+      <div class="muted">Total value</div>
       <div id="total">–</div>
-      <div id="fx" class="muted"></div>
+      <p id="fx" class="note"></p>
     </div>
-    <h2>By chain</h2>
-    <div class="cards" id="byChain"></div>
-    <div id="walletBlock"><h2>By wallet</h2><div class="cards" id="byWallet"></div></div>
-    <h2>Holdings</h2>
-    <div class="card tablewrap">
-      <table>
-        <thead><tr><th>Token</th><th class="l">Chain</th><th class="l">Wallet</th><th>Balance</th><th>Price</th><th>Value</th><th>Share</th><th></th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
-      <div id="belowTable" class="muted" style="margin-top:8px"></div>
+    <div class="charts" id="charts">
+      <section class="card" aria-labelledby="chainHead">
+        <h2 id="chainHead">By chain</h2>
+        <div class="chart" id="chainChart"></div>
+      </section>
+      <section class="card" id="walletBlock" aria-labelledby="walletHead">
+        <h2 id="walletHead">By wallet</h2>
+        <div class="chart" id="walletChart"></div>
+      </section>
     </div>
+    <section class="card holdings" aria-labelledby="holdHead">
+      <h2 id="holdHead">Holdings</h2>
+      <div id="filterNote" class="muted" hidden></div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Token</th><th class="l">Chain</th><th class="l">Wallet</th><th>Balance</th><th>Price</th><th>Value</th><th>Share</th><th><span hidden>Hide</span></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="belowTable" class="muted"></div>
+    </section>
     <details id="unpricedBox"><summary id="unpricedSum"></summary>
-      <div class="card tablewrap" style="margin-top:8px">
+      <div class="card tablewrap">
         <table><thead><tr><th>Token</th><th class="l">Chain</th><th class="l">Wallet</th><th>Balance</th><th class="l">Contract</th></tr></thead><tbody id="unpriced"></tbody></table>
       </div>
     </details>
@@ -135,6 +205,8 @@ try {
 const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} };
 let data = null;        // { holdings, unpriced, usdPerEur, fxSource, at }
 let showHidden = false;
+let filter = { chain: null, wallet: null };   // set by a click on a chart; narrows the holdings table
+let refocus = null;     // legend button to focus again after the page is drawn anew
 
 // ---- Helpers -------------------------------------------------------------
 function units(raw, decimals) {             // integer string -> float, without BigInt precision loss on the split
@@ -302,6 +374,74 @@ function price(usd) { const v = usd * rate(); return new Intl.NumberFormat(undef
 const amt = n => new Intl.NumberFormat(undefined, { maximumFractionDigits: n >= 1000 ? 0 : n >= 1 ? 4 : 8 }).format(n);
 const hkey = h => h.chain.id + ':' + h.wallet.addr.toLowerCase() + ':' + (h.contract || 'native').toLowerCase();
 
+// ---- Charts --------------------------------------------------------------
+// One donut chart with a legend. `groups` is [{ key, name, v, slot }]; slot picks the colour
+// (--s1 to --s8), and slot -1 is the grey "other" group, which cannot be clicked.
+// A click on a slice or a legend row calls onPick(key, fromLegend).
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const RING_OUT = 96, RING_IN = 62;           // radii in a 200 x 200 drawing
+function ringPath(a0, a1) {                  // angles in radians, clockwise from the top
+  const R = RING_OUT, r = RING_IN;
+  if (a1 - a0 > Math.PI * 2 - 1e-4)          // a full ring: two circles, the inner one cut out
+    return `M${R} 0A${R} ${R} 0 1 1 ${-R} 0A${R} ${R} 0 1 1 ${R} 0ZM${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
+  const pt = (rad, a) => (rad * Math.sin(a)).toFixed(2) + ' ' + (-rad * Math.cos(a)).toFixed(2);
+  const big = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${pt(R, a0)}A${R} ${R} 0 ${big} 1 ${pt(R, a1)}L${pt(r, a1)}A${r} ${r} 0 ${big} 0 ${pt(r, a0)}Z`;
+}
+function drawChart(box, groups, total, selected, unit, onPick) {
+  const colour = g => g.slot < 0 ? 'var(--other)' : 'var(--s' + (g.slot + 1) + ')';
+  const pct = g => (100 * g.v / total).toFixed(1) + '%';
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '-100 -100 200 200'); svg.setAttribute('aria-hidden', 'true');
+  const big = el('div', { className: 'big' }), top = el('div', { className: 'sm' }), bottom = el('div', { className: 'sm' });
+  const legend = el('div', { className: 'legend' });
+  const parts = new Map();                   // key -> { path, row }
+
+  const show = key => {                      // what the middle of the ring says, and which slice stands out
+    const g = groups.find(x => x.key === key);
+    box.classList.toggle('active', !!g);
+    for (const [k, p] of parts) { p.path.classList.toggle('on', k === key); p.row.classList.toggle('on', k === key); }
+    top.textContent = g ? g.name : '';
+    big.textContent = g ? pct(g) : groups.length;
+    bottom.textContent = g ? money(g.v, 0) : unit + (groups.length === 1 ? '' : 's');
+  };
+  const rest = () => show(selected);         // back to the selected slice, or to the plain count
+
+  let angle = 0;
+  for (const g of [...groups].sort((a, b) => (a.slot < 0) - (b.slot < 0) || a.slot - b.slot)) {   // fixed colour order, "other" last
+    const next = angle + 2 * Math.PI * g.v / total;
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', ringPath(angle, next)); path.setAttribute('fill', colour(g));
+    if (next - angle > Math.PI * 2 - 1e-4) path.setAttribute('fill-rule', 'evenodd');
+    angle = next;
+    path.addEventListener('pointerenter', () => show(g.key));
+    path.addEventListener('pointerleave', rest);
+    if (g.slot < 0) path.classList.add('static'); else path.addEventListener('click', () => onPick(g.key));
+    svg.append(path);
+    parts.set(g.key, { path });
+  }
+  for (const g of groups) {                  // legend: largest first; it also gives every value as text
+    const row = el(g.slot < 0 ? 'div' : 'button', { className: 'leg' },
+      el('span', { className: 'sw' }), el('span', { className: 'nm', textContent: g.name, title: g.name }),
+      el('span', { className: 'val', textContent: money(g.v, 0) }), el('span', { className: 'pct', textContent: pct(g) }));
+    row.firstChild.style.background = colour(g);
+    row.addEventListener('pointerenter', () => show(g.key));
+    row.addEventListener('pointerleave', rest);
+    if (g.slot >= 0) {
+      row.dataset.k = g.key;
+      row.setAttribute('aria-pressed', String(g.key === selected));
+      row.title = g.key === selected ? 'Show all holdings again' : 'Show only these holdings in the table';
+      row.addEventListener('focus', () => show(g.key));
+      row.addEventListener('blur', rest);
+      row.addEventListener('click', () => onPick(g.key, true));
+    }
+    legend.append(row);
+    parts.get(g.key).row = row;
+  }
+  box.replaceChildren(el('div', { className: 'donut' }, svg, el('div', { className: 'center' }, top, big, bottom)), legend);
+  rest();
+}
+
 function render() {
   const errBox = $('errors'); errBox.replaceChildren();
   if (!data) return;
@@ -315,19 +455,51 @@ function render() {
   $('total').textContent = money(total);
   $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin).';
 
-  const group = (keyFn, nameFn) => { const m = new Map(); for (const h of counted) { const k = keyFn(h); m.set(k, { name: nameFn(h), v: (m.get(k)?.v || 0) + h.valueUsd }); } return [...m.values()].sort((a, b) => b.v - a.v); };
-  const cards = (box, groups) => box.replaceChildren(...groups.map(g => el('div', { className: 'card' }, el('div', { className: 'k', textContent: g.name, title: g.name }), el('div', { className: 'v', textContent: money(g.v, 0) }), el('div', { className: 'muted', textContent: total ? (100 * g.v / total).toFixed(1) + '%' : '' }))));
-  cards($('byChain'), group(h => h.chain.id, h => h.chain.name));
+  const group = (keyFn, nameFn) => { const m = new Map(); for (const h of counted) { const k = keyFn(h); m.set(k, { key: k, name: nameFn(h), v: (m.get(k)?.v || 0) + h.valueUsd }); } return [...m.values()].filter(g => g.v > 0).sort((a, b) => b.v - a.v); };
+  // A colour belongs to a chain or a wallet, not to its rank: chains use their place in ALL_CHAINS,
+  // wallets their place in the address list.
+  const chainGroups = group(h => h.chain.id, h => h.chain.name).map(g => ({ ...g, slot: ALL_CHAINS.findIndex(c => c.id === g.key) }));
+  let walletGroups = group(h => h.wallet.addr.toLowerCase(), h => walletName(h.wallet));
+  if (walletGroups.length > 8) {             // only eight colours: the smallest wallets become one grey slice
+    const tail = walletGroups.slice(7);
+    walletGroups = walletGroups.slice(0, 7).concat({ key: 'other', name: tail.length + ' smaller wallets', v: tail.reduce((s, g) => s + g.v, 0), slot: -1 });
+  }
+  const order = cfg.addresses.map(a => a.addr.toLowerCase());
+  const byOrder = walletGroups.filter(g => g.slot !== -1).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  walletGroups = walletGroups.map(g => g.slot === -1 ? g : { ...g, slot: byOrder.indexOf(g) });
+  if (!chainGroups.some(g => g.key === filter.chain)) filter.chain = null;
+  if (!walletGroups.some(g => g.key === filter.wallet && g.slot >= 0)) filter.wallet = null;
+  const pick = (kind, chartId) => (key, fromLegend) => {   // the legend button is rebuilt by render(), so give it the focus back
+    filter[kind] = filter[kind] === key ? null : key;
+    refocus = fromLegend ? '#' + chartId + ' .leg[data-k="' + CSS.escape(key) + '"]' : null;
+    render();
+  };
+  $('charts').hidden = !(total > 0);
   $('walletBlock').hidden = cfg.addresses.length < 2;
-  cards($('byWallet'), group(h => h.wallet.addr.toLowerCase(), h => walletName(h.wallet)));
+  if (total > 0) {
+    drawChart($('chainChart'), chainGroups, total, filter.chain, 'chain', pick('chain', 'chainChart'));
+    drawChart($('walletChart'), walletGroups, total, filter.wallet, 'wallet', pick('wallet', 'walletChart'));
+  }
+  if (refocus) { const b = document.querySelector(refocus); if (b && document.activeElement === document.body) b.focus(); refocus = null; }
+
+  const picked = [filter.chain && chainGroups.find(g => g.key === filter.chain).name, filter.wallet && walletGroups.find(g => g.key === filter.wallet).name].filter(Boolean);
+  const note = $('filterNote'); note.hidden = !picked.length; note.replaceChildren();
+  if (picked.length) {
+    const all = el('a', { href: '#', textContent: 'Show all' });
+    all.onclick = e => { e.preventDefault(); filter = { chain: null, wallet: null }; render(); };
+    note.append('Showing only ' + picked.join(', ') + '. ', all);
+  }
 
   const minUsd = (Number(cfg.minValue) || 0) / rate();
   const rows = []; let small = 0, smallSum = 0, nHidden = 0;
   for (const h of data.holdings) {
+    if (filter.chain && h.chain.id !== filter.chain) continue;
+    if (filter.wallet && h.wallet.addr.toLowerCase() !== filter.wallet) continue;
     const isHidden = hidden.has(hkey(h));
     if (isHidden) { nHidden++; if (!showHidden) continue; }
     else if (h.valueUsd < minUsd) { small++; smallSum += h.valueUsd; continue; }
     const btn = el('button', { className: 'x', textContent: isHidden ? 'show' : '×', title: isHidden ? 'Include in totals again' : 'Hide and exclude from totals' });
+    btn.setAttribute('aria-label', (isHidden ? 'Include ' : 'Hide ') + h.symbol + ' on ' + h.chain.name);
     btn.onclick = () => { const k = hkey(h); cfg.hidden = isHidden ? cfg.hidden.filter(x => x !== k) : cfg.hidden.concat(k); persist(); render(); };
     const tr = el('tr', {},
       el('td', { className: 'tok', title: h.contract || 'native coin' }, el('b', { textContent: h.symbol }), el('small', { textContent: h.name !== h.symbol ? h.name : '' })),
@@ -335,13 +507,13 @@ function render() {
       el('td', { className: 'l', textContent: walletName(h.wallet), title: h.wallet.addr }),
       el('td', { textContent: amt(h.amount) }),
       el('td', { textContent: price(h.priceUsd) }),
-      el('td', { textContent: money(h.valueUsd) }),
+      el('td', { className: 'val', textContent: money(h.valueUsd) }),
       el('td', { textContent: isHidden || !total ? '–' : (100 * h.valueUsd / total).toFixed(1) + '%' }),
-      el('td', {}, btn));
-    if (isHidden) tr.style.opacity = .5;
+      el('td', { className: 'act' }, btn));
+    if (isHidden) tr.className = 'off';
     rows.push(tr);
   }
-  if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: 8, className: 'muted', textContent: 'No priced holdings found.' })));
+  if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: 8, className: 'muted', textContent: picked.length ? 'Nothing to show for this selection.' : 'No priced holdings found.' })));
   $('rows').replaceChildren(...rows);
 
   const below = $('belowTable'); below.replaceChildren();
@@ -355,7 +527,7 @@ function render() {
     el('td', { className: 'l', textContent: u.chain.name }),
     el('td', { className: 'l', textContent: walletName(u.wallet) }),
     el('td', { textContent: amt(u.amount) }),
-    el('td', { className: 'l', textContent: u.contract || '' }))));
+    el('td', { className: 'l contract', textContent: u.contract || '' }))));
 }
 
 async function refresh() {
@@ -379,6 +551,7 @@ function fillSettings() {
   }));
 }
 $('toggleSettings').onclick = () => { $('settings').hidden = !$('settings').hidden; };
+new MutationObserver(() => $('toggleSettings').setAttribute('aria-expanded', String(!$('settings').hidden))).observe($('settings'), { attributes: true, attributeFilter: ['hidden'] });
 $('save').onclick = () => {
   const { list, bad } = parseAddresses($('addrs').value);
   if (bad.length) { $('status').textContent = 'Not a valid address: ' + bad[0].slice(0, 30); return; }
