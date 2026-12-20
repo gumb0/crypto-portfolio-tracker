@@ -222,7 +222,13 @@ const CHAINS = [
   { id:'mon',  name:'Monad',    rpc:'https://rpc.monad.xyz',     llama:'monad',    native:'MON',  nativeCg:'monad',
     tokenLists:['https://raw.githubusercontent.com/monad-crypto/token-list/main/tokenlist-mainnet.json', 'https://tokens.coingecko.com/monad/all.json'] },
 ];
-const BTC = { id:'btc', name:'Bitcoin', native:'BTC', nativeCg:'bitcoin' };
+// Chains that are not EVM have a `kind`. A wallet is read only on the chains of its own kind.
+const BTC = { id:'btc', name:'Bitcoin', kind:'btc', native:'BTC', nativeCg:'bitcoin' };
+// Fuel: the node lists every asset of an address. Symbol and decimals come from Fuel's list of
+// verified assets; an asset that is not on that list is left out.
+const FUEL = { id:'fuel', name:'Fuel', kind:'fuel', llama:'fuel', api:'https://mainnet.fuel.network/v1/graphql', assets:'https://verified-assets.fuel.network/assets.json' };
+// Avail: only the AVAIL coin, read from the account record of a public node.
+const AVAIL = { id:'avail', name:'Avail', kind:'avail', native:'AVAIL', nativeCg:'avail', node:'https://mainnet-rpc.avail.so/rpc' };
 const BTC_APIS = ['https://mempool.space/api/address/', 'https://blockstream.info/api/address/'];  // same response format; second is the fallback
 const MAX_TOKENS_PER_WALLET_CHAIN = 800;  // cap on tokens sent for pricing (spam-heavy wallets)
 const PRICE_BATCH = 80;
@@ -232,17 +238,18 @@ const STORE_KEY = 'cryptoPortfolio.v1';
 const DATA_KEY = 'cryptoPortfolio.data.v1';   // the last loaded balances and prices, shown again when the page is opened
 const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 const BTC_RE = /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
-const isBtc = a => !EVM_RE.test(a);
+const FUEL_RE = /^0x[0-9a-fA-F]{64}$/;
 
 // ---- State ---------------------------------------------------------------
 const $ = id => document.getElementById(id);
-const ALL_CHAINS = CHAINS.concat(BTC);    // everything that has a checkbox in the settings
-let cfg = { v: 3, addresses: [], chains: ALL_CHAINS.map(c => c.id), cur: 'EUR', minValue: 1, hidden: [], group: true };
+const ALL_CHAINS = CHAINS.concat(BTC, FUEL, AVAIL);   // everything that has a checkbox in the settings
+let cfg = { v: 4, addresses: [], chains: ALL_CHAINS.map(c => c.id), cur: 'EUR', minValue: 1, hidden: [], group: true };
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
   if (!(saved.v >= 2)) delete saved.chains;      // settings saved before all chains became the default
   if (saved.chains && saved.v < 3) saved.chains = saved.chains.concat('mon', 'btc');   // added in v3; Bitcoin was always on before
-  Object.assign(cfg, saved, { v: 3 });
+  if (saved.chains && saved.v < 4) saved.chains = saved.chains.concat('fuel', 'avail');   // added in v4
+  Object.assign(cfg, saved, { v: 4 });
 } catch (e) {}
 const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} };
 let data = null;        // { holdings, unpriced, usdPerEur, fxSource, at }
@@ -282,16 +289,75 @@ async function pool(jobs, limit) {           // run async jobs with bounded conc
   }));
   return out;
 }
+// BLAKE2b hash (RFC 7693) without a key. Avail uses it in addresses and in storage keys, and
+// browsers do not have it built in. `input` is a Uint8Array; the result has `outLen` bytes.
+function blake2b(input, outLen) {
+  const MASK = (1n << 64n) - 1n;
+  const IV = [0x6a09e667f3bcc908n, 0xbb67ae8584caa73bn, 0x3c6ef372fe94f82bn, 0xa54ff53a5f1d36f1n,
+              0x510e527fade682d1n, 0x9b05688c2b3e6c1fn, 0x1f83d9abfb41bd6bn, 0x5be0cd19137e2179n];
+  const SIGMA = ['0123456789abcdef', 'ea489fd61c02b753', 'b8c052fdae367194', '7931dcbe265a40f8', '905724afe1bc683d',
+                 '2c6a0b834d75fe19', 'c51fed4a0763928b', 'db7ec13950f4862a', '6fe9b308c2d714a5', 'a2847615fb9e3cd0']
+    .map(row => [...row].map(c => parseInt(c, 16)));   // message word order of each round, one hex digit per word
+  const rotr = (x, n) => ((x >> n) | (x << (64n - n))) & MASK;
+  const h = IV.slice(); h[0] ^= 0x01010000n ^ BigInt(outLen);
+  const blocks = Math.max(1, Math.ceil(input.length / 128));
+  for (let b = 0; b < blocks; b++) {
+    const block = new Uint8Array(128); block.set(input.subarray(b * 128, b * 128 + 128));
+    const view = new DataView(block.buffer);
+    const m = Array.from({ length: 16 }, (_, i) => view.getBigUint64(i * 8, true));
+    const v = h.concat(IV);
+    const last = b === blocks - 1;
+    v[12] ^= BigInt(last ? input.length : (b + 1) * 128);   // bytes hashed so far
+    if (last) v[14] ^= MASK;
+    const mix = (a, b, c, d, x, y) => {
+      v[a] = (v[a] + v[b] + x) & MASK; v[d] = rotr(v[d] ^ v[a], 32n);
+      v[c] = (v[c] + v[d]) & MASK;     v[b] = rotr(v[b] ^ v[c], 24n);
+      v[a] = (v[a] + v[b] + y) & MASK; v[d] = rotr(v[d] ^ v[a], 16n);
+      v[c] = (v[c] + v[d]) & MASK;     v[b] = rotr(v[b] ^ v[c], 63n);
+    };
+    for (let r = 0; r < 12; r++) {
+      const s = SIGMA[r % 10];
+      mix(0, 4, 8, 12, m[s[0]], m[s[1]]);   mix(1, 5, 9, 13, m[s[2]], m[s[3]]);
+      mix(2, 6, 10, 14, m[s[4]], m[s[5]]);  mix(3, 7, 11, 15, m[s[6]], m[s[7]]);
+      mix(0, 5, 10, 15, m[s[8]], m[s[9]]);  mix(1, 6, 11, 12, m[s[10]], m[s[11]]);
+      mix(2, 7, 8, 13, m[s[12]], m[s[13]]); mix(3, 4, 9, 14, m[s[14]], m[s[15]]);
+    }
+    for (let i = 0; i < 8; i++) h[i] ^= v[i] ^ v[i + 8];
+  }
+  const out = new Uint8Array(64), ov = new DataView(out.buffer);
+  h.forEach((x, i) => ov.setBigUint64(i * 8, x, true));
+  return out.subarray(0, outLen);
+}
+const toHex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+// The 32-byte account key inside an SS58 address (the address format of Avail and Polkadot), or null
+// if the text is not such an address. Layout: 1 byte network prefix, the key, 2 bytes of checksum.
+function ss58Key(addr) {
+  let n = 0n;
+  for (const ch of addr) {
+    const d = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'.indexOf(ch);
+    if (d < 0) return null;
+    n = n * 58n + BigInt(d);
+  }
+  const hex = n.toString(16).padStart(70, '0');
+  if (hex.length !== 70) return null;
+  const bytes = Uint8Array.from(hex.match(/../g), x => parseInt(x, 16));
+  if (bytes[0] > 63) return null;              // a longer prefix form, not used by Avail
+  const sum = blake2b(Uint8Array.from([...new TextEncoder().encode('SS58PRE'), ...bytes.subarray(0, 33)]), 64);
+  return sum[0] === bytes[33] && sum[1] === bytes[34] ? bytes.subarray(1, 33) : null;
+}
+function addrKind(a) {                       // 'evm', 'fuel', 'btc' or 'avail'; null if it is no address we know
+  return EVM_RE.test(a) ? 'evm' : FUEL_RE.test(a) ? 'fuel' : BTC_RE.test(a) ? 'btc' : a.length > 40 && ss58Key(a) ? 'avail' : null;
+}
 const wkey = addr => addr.toLowerCase();    // one key per wallet, for comparing and for saved data
 function parseLine(line) {                   // "address" or "address label" -> { addr, label }, or null
   const m = line.trim().match(/^([0-9A-Za-z]+)[\s,;:-]*(.*)$/);
-  return m && (EVM_RE.test(m[1]) || BTC_RE.test(m[1])) ? { addr: m[1], label: m[2].trim() } : null;
+  return m && addrKind(m[1]) ? { addr: m[1], label: m[2].trim() } : null;
 }
 // Every wallet and chain pair that is switched on. loadAll() reads exactly these.
 function wantedPairs() {
   const out = [];
   for (const w of cfg.addresses) for (const c of ALL_CHAINS) {
-    if (!w.off && cfg.chains.includes(c.id) && (c === BTC) === isBtc(w.addr)) out.push({ w, c, key: c.id + ':' + wkey(w.addr) });
+    if (!w.off && cfg.chains.includes(c.id) && (c.kind || 'evm') === addrKind(w.addr)) out.push({ w, c, key: c.id + ':' + wkey(w.addr) });
   }
   return out;
 }
@@ -373,6 +439,41 @@ async function loadBtc(w) {
   const sats = net(j.chain_stats) + net(j.mempool_stats);   // confirmed plus unconfirmed
   return sats > 0 ? [{ chain: BTC, wallet: w, symbol: 'BTC', name: 'BTC', amount: sats / 1e8, contract: null, priceKey: 'coingecko:bitcoin' }] : [];
 }
+let fuelAssets = null;                       // promise of a Map: asset id -> { symbol, name, decimals }
+function loadFuelAssets(chain) {
+  return fuelAssets = fuelAssets || getJSON(chain.assets).then(list => {
+    const byId = new Map();
+    for (const a of list) for (const n of a.networks || []) {
+      if (n.type === 'fuel' && n.chain === 'mainnet' && n.assetId) byId.set(n.assetId.toLowerCase(), { symbol: a.symbol, name: a.name, decimals: n.decimals });
+    }
+    return byId;
+  }).catch(e => { fuelAssets = null; throw new Error('asset list unavailable'); });
+}
+async function loadFuel(w, chain) {
+  const query = 'query($owner: Address!) { balances(filter: { owner: $owner }, first: 1000) { nodes { assetId amount } } }';
+  const [assets, j] = await Promise.all([loadFuelAssets(chain), getJSON(chain.api, { body: { query, variables: { owner: w.addr } } })]);
+  if (!j.data) throw new Error((j.errors && j.errors[0] && j.errors[0].message) || 'bad answer from the Fuel node');
+  const items = [];
+  for (const b of j.data.balances.nodes) {
+    const a = assets.get(b.assetId.toLowerCase()); if (!a) continue;
+    const amount = units(b.amount, a.decimals);
+    if (amount > 0) items.push({ chain, wallet: w, symbol: a.symbol || '?', name: a.name || '', amount, contract: b.assetId, priceKey: chain.llama + ':' + b.assetId.toLowerCase() });
+  }
+  return items;
+}
+async function loadAvail(w, chain) {
+  const key = ss58Key(w.addr);
+  // Storage key of System.Account for this account: the fixed part for the map, then the hashed key and the key.
+  const slot = '0x26aa394eea5630e07c48ae0c9558cef7b99d880ec681799c0cf30e8886371da9' + toHex(blake2b(key, 16)) + toHex(key);
+  const j = await getJSON(chain.node, { body: { jsonrpc: '2.0', id: 1, method: 'state_getStorage', params: [slot] } });
+  if (j.error) throw new Error(j.error.message || 'bad answer from the Avail node');
+  if (!j.result) return [];                  // an account that was never used has no record
+  // The record: four 32-bit counters, then free, reserved, frozen and flags, each 128 bits, lowest byte first.
+  const u128 = at => BigInt('0x' + j.result.slice(2 + at * 2, 2 + (at + 16) * 2).match(/../g).reverse().join(''));
+  const amount = units((u128(16) + u128(32)).toString(), 18);   // free plus reserved; staked coins stay in "free"
+  return amount > 0 ? [{ chain, wallet: w, symbol: chain.native, name: chain.native, amount, contract: null, priceKey: 'coingecko:' + chain.nativeCg }] : [];
+}
+const LOADERS = { btc: loadBtc, fuel: loadFuel, avail: loadAvail };   // by chain kind; EVM chains use loadWalletChain
 async function loadPrices(keys) {
   const prices = {};
   const batches = [];
@@ -410,7 +511,7 @@ async function loadAll(step) {
   step('Reading balances, 0 of ' + pairs.length, 0);
   const jobs = pairs.map(({ w, c }) => async () => {
     let got = [];
-    try { got = c === BTC ? await loadBtc(w) : await loadWalletChain(w, c); }
+    try { got = await (LOADERS[c.kind] || loadWalletChain)(w, c); }
     catch (e) { errors.push(c.name + ' / ' + walletName(w) + ': ' + e.message); }
     done++; step('Reading balances, ' + done + ' of ' + pairs.length, 0.6 * done / pairs.length);
     return got;
@@ -540,7 +641,7 @@ function render() {
   const counted = holdings.filter(h => !hidden.has(hkey(h)));
   const total = counted.reduce((s, h) => s + h.valueUsd, 0);
   $('total').textContent = money(total);
-  $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout, confirmed on chain through publicnode.com (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin).';
+  $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout, confirmed on chain through publicnode.com (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin), mainnet.fuel.network (Fuel), mainnet-rpc.avail.so (Avail).';
 
   // Which token a holding belongs to: same symbol and nearly the same price. The price test keeps a
   // token that only copies a well-known symbol out of the group. `holdings` is sorted by value, so
@@ -564,16 +665,17 @@ function render() {
     if (tail.length) out.push({ key: 'other', name: tail.length + ' smaller ' + word, v: tail.reduce((s, g) => s + g.v, 0), slot: -1 });
     return out;
   };
-  // A colour belongs to a chain, wallet or token, not to its rank: chains use their place in ALL_CHAINS,
-  // wallets their place in the address list, tokens the alphabet.
+  // A colour does not follow the rank: chains are placed as in ALL_CHAINS, wallets as in the address
+  // list, tokens by the alphabet.
   const chainAll = group(h => h.chain.id, h => h.chain.name);
-  const chainGroups = chainAll.map(g => ({ ...g, slot: ALL_CHAINS.findIndex(c => c.id === g.key) }));
+  const chainPlace = g => ALL_CHAINS.findIndex(c => c.id === g.key);
+  const chainGroups = colour(chainAll, 'chains', (a, b) => chainPlace(a) - chainPlace(b));
   const order = cfg.addresses.map(a => wkey(a.addr));
   const walletAll = group(h => wkey(h.wallet.addr), h => walletName(h.wallet));
   const walletGroups = colour(walletAll, 'wallets', (a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   const tokenAll = group(h => tokenOf.get(hkey(h)), h => h.symbol);
   const tokenGroups = colour(tokenAll, 'tokens', (a, b) => a.key < b.key ? -1 : 1);
-  if (!chainGroups.some(g => g.key === filter.chain)) filter.chain = null;
+  if (!chainGroups.some(g => g.key === filter.chain && g.slot >= 0)) filter.chain = null;
   if (!walletGroups.some(g => g.key === filter.wallet && g.slot >= 0)) filter.wallet = null;
   if (!tokenGroups.some(g => g.key === filter.token && g.slot >= 0)) filter.token = null;
   const pick = (kind, chartId) => (key, fromLegend) => {   // the legend button is rebuilt by render(), so give it the focus back
@@ -718,7 +820,7 @@ function walletRow(w) {                      // one row of the wallet list in th
   show.setAttribute('aria-label', 'Include this wallet');
   const label = el('input', { type: 'text', className: 'wlabel', value: w.label || '', placeholder: 'Label', maxLength: 40 });
   label.setAttribute('aria-label', 'Wallet label');
-  const addr = el('input', { type: 'text', className: 'waddr', value: w.addr || '', placeholder: '0x… or bc1…', spellcheck: false, autocomplete: 'off' });
+  const addr = el('input', { type: 'text', className: 'waddr', value: w.addr || '', placeholder: '0x…, bc1… or 5…', spellcheck: false, autocomplete: 'off' });
   addr.setAttribute('aria-label', 'Wallet address');
   const del = el('button', { type: 'button', className: 'x', textContent: '×', title: 'Remove this wallet' });
   del.setAttribute('aria-label', 'Remove this wallet');
@@ -743,7 +845,7 @@ function readWallets() {                     // the wallet rows as a list, or nu
     if (!a && !l) continue;                  // an empty row is not an error
     const p = parseLine(a);                  // also accepts "address label" typed into the address field
     let problem = '';
-    if (!p) problem = 'This is not an EVM or Bitcoin address.';
+    if (!p) problem = 'This is not an EVM, Bitcoin, Fuel or Avail address.';
     else if (seen.has(wkey(p.addr))) problem = 'This address is already in the list.';
     if (problem) { ok = false; addr.setAttribute('aria-invalid', 'true'); row.append(el('div', { className: 'werr', textContent: problem })); continue; }
     seen.add(wkey(p.addr));
