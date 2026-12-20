@@ -112,7 +112,7 @@
   tbody tr:hover { background:var(--wash); }
   tbody tr:last-child td { border-bottom:0; }
   th:first-child, td:first-child, th.l, td.l { text-align:left; }
-  td.tok { max-width:280px; overflow:hidden; text-overflow:ellipsis; }
+  td.tok { max-width:200px; overflow:hidden; text-overflow:ellipsis; }
   td.tok small { color:var(--muted); margin-left:8px; font-size:13px; }
   td.val { font-weight:600; }
   td.contract { font-family:var(--mono); font-size:13px; }
@@ -557,12 +557,13 @@ function render() {
   const shown = holdings.filter(h => inFilter(h) && !hidden.has(hkey(h)));
   const hiddenOnes = holdings.filter(h => inFilter(h) && hidden.has(hkey(h)));
   const gap = () => cfg.group ? el('span', { className: 'tgap' }) : '';   // keeps token names in one line with the grouped rows
+  const tip = h => h.name && h.name !== h.symbol ? h.name : h.symbol;   // the full token name is in the tooltip, the column shows the ticker only
   const holdingRow = (h, isHidden, isSub) => {
     const btn = el('button', { className: 'x', textContent: isHidden ? 'show' : '×', title: isHidden ? 'Include in totals again' : 'Hide and exclude from totals' });
     btn.setAttribute('aria-label', (isHidden ? 'Include ' : 'Hide ') + h.symbol + ' on ' + h.chain.name);
     btn.onclick = () => { const k = hkey(h); cfg.hidden = isHidden ? cfg.hidden.filter(x => x !== k) : cfg.hidden.concat(k); persist(); render(); };
     const tr = el('tr', {},
-      el('td', { className: 'tok', title: h.contract || 'native coin' }, gap(), el('b', { textContent: h.symbol }), el('small', { textContent: h.name !== h.symbol ? h.name : '' })),
+      el('td', { className: 'tok', title: tip(h) + '\n' + (h.contract || 'native coin') }, gap(), el('b', { textContent: h.symbol })),
       el('td', { className: 'l', textContent: h.chain.name }),
       el('td', { className: 'l', textContent: walletName(h.wallet), title: h.wallet.addr }),
       el('td', { textContent: amt(h.amount) }),
@@ -593,7 +594,7 @@ function render() {
     tw.setAttribute('aria-expanded', String(open));
     tw.setAttribute('aria-label', (open ? 'Close the list of places that hold ' : 'Show each place that holds ') + first.symbol);
     const tr = el('tr', { className: 'grp' },
-      el('td', { className: 'tok' }, tw, el('b', { textContent: first.symbol }), el('small', { textContent: first.name !== first.symbol ? first.name : '' })),
+      el('td', { className: 'tok', title: tip(first) }, tw, el('b', { textContent: first.symbol })),
       el('td', { className: 'l', ...places(g.items.map(h => h.chain.name), 'chains') }),
       el('td', { className: 'l', ...places(g.items.map(h => walletName(h.wallet)), 'wallets') }),
       el('td', { textContent: amt(g.amount) }),
