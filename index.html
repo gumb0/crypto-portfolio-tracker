@@ -45,8 +45,23 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
   #settings { margin-top:18px; }
   #settings label { display:inline-block; }
-  textarea { display:block; width:100%; min-height:104px; margin-top:8px; font-family:var(--mono); font-size:13.5px; line-height:1.6; }
-  .chains { display:flex; flex-wrap:wrap; gap:8px 20px; margin:14px 0 4px; }
+  #settings h3 { font:700 17px/1.3 var(--serif); margin:0 0 4px; }
+  #settings h3:not(:first-child) { margin-top:22px; }
+  /* One wallet per row: on/off, label, address, remove. On a narrow screen the address moves to a second line. */
+  .wrow { display:grid; grid-template-columns:auto minmax(120px, 1fr) minmax(0, 3fr) auto; gap:8px; align-items:center; margin-top:8px; }
+  .wrow input[type=text] { width:100%; min-width:0; min-height:36px; }
+  .wrow .waddr { font-family:var(--mono); font-size:13.5px; }
+  .wrow input[aria-invalid=true] { border-color:var(--bad); }
+  .wrow .wshow { display:grid; place-items:center; width:32px; height:36px; }
+  .werr { grid-column:2 / -1; color:var(--bad); font-size:13.5px; }
+  @media (max-width: 640px) {
+    .wrow { grid-template-columns:auto minmax(0, 1fr) auto; }
+    .wrow .waddr { grid-column:1 / -1; grid-row:2; }
+    .wrow .x { grid-column:3; grid-row:1; }
+    .werr { grid-column:1 / -1; }
+  }
+  #addWallet { margin-top:12px; }
+  .chains { display:flex; flex-wrap:wrap; gap:8px 20px; margin:8px 0 4px; }
   .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:12px; }
   #minv { width:78px; margin:0 4px; }
 
@@ -81,11 +96,19 @@
   @media (prefers-reduced-motion: no-preference) { .donut path { transition:opacity .12s ease-out; } }
 
   .holdings { margin-top:16px; }
+  .hold-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px 16px; flex-wrap:wrap; }
+  /* Grouped table: a token held in several places is one row that opens to show each place. */
+  .tw { border:0; background:none; width:24px; min-height:24px; height:24px; padding:0; margin-right:4px; color:var(--muted); font-size:13px; line-height:1; vertical-align:middle; }
+  .tgap { display:inline-block; width:28px; }
+  tr.grp { cursor:pointer; }
+  tr.sub { background:var(--wash); }
+  tr.sub td.tok b { font-weight:400; }
   #filterNote { margin:-4px 0 10px; }
   .tablewrap { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
   th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
   th { font-size:13px; color:var(--muted); font-weight:600; }
+  tbody td { height:43px; }                  /* same row height with or without a button in the row */
   tbody tr:hover { background:var(--wash); }
   tbody tr:last-child td { border-bottom:0; }
   th:first-child, td:first-child, th.l, td.l { text-align:left; }
@@ -116,15 +139,18 @@
   </header>
 
   <section id="settings" class="card" hidden>
-    <label for="addrs"><b>Addresses</b> <span class="muted">EVM (0x…) or Bitcoin, one per line, with an optional label after the address</span></label>
-    <textarea id="addrs" spellcheck="false" placeholder="0x1234…abcd main&#10;0xabcd…1234 gnosis pay&#10;bc1q… cold storage"></textarea>
-    <div class="chains" id="chains"></div>
+    <h3 id="walletsHead">Wallets</h3>
+    <div id="wallets" role="group" aria-labelledby="walletsHead"></div>
+    <button id="addWallet" type="button">Add wallet</button>
+    <p class="note">EVM (0x…) or Bitcoin addresses. Untick a wallet to leave it out without deleting it. You can paste several lines into an address field, one address per line with an optional label after it.</p>
+    <h3 id="chainsHead">Chains</h3>
+    <div class="chains" id="chains" role="group" aria-labelledby="chainsHead"></div>
     <div class="row">
       <label>Hide holdings worth less than <input id="minv" type="number" min="0" step="0.5"> (display currency)</label>
       <span class="spacer"></span>
-      <button id="save" class="primary">Save and load</button>
+      <button id="save" class="primary">Save</button>
     </div>
-    <p class="note">Settings and the last loaded balances are stored only in this browser (localStorage). Balances are read again only when you press Refresh or Save and load. EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
+    <p class="note">Settings and the last loaded balances are stored only in this browser (localStorage). Balances are read again only when you press Refresh, or when you save a wallet or chain that has no balances loaded yet. EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
   </section>
 
   <div id="errors"></div>
@@ -146,7 +172,10 @@
       </section>
     </div>
     <section class="card holdings" aria-labelledby="holdHead">
-      <h2 id="holdHead">Holdings</h2>
+      <div class="hold-head">
+        <h2 id="holdHead">Holdings</h2>
+        <label><input type="checkbox" id="group"> Group by token</label>
+      </div>
       <div id="filterNote" class="muted" hidden></div>
       <div class="tablewrap">
         <table>
@@ -196,7 +225,7 @@ const isBtc = a => !EVM_RE.test(a);
 // ---- State ---------------------------------------------------------------
 const $ = id => document.getElementById(id);
 const ALL_CHAINS = CHAINS.concat(BTC);    // everything that has a checkbox in the settings
-let cfg = { v: 3, addresses: [], chains: ALL_CHAINS.map(c => c.id), cur: 'EUR', minValue: 1, hidden: [] };
+let cfg = { v: 3, addresses: [], chains: ALL_CHAINS.map(c => c.id), cur: 'EUR', minValue: 1, hidden: [], group: true };
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
   if (!(saved.v >= 2)) delete saved.chains;      // settings saved before all chains became the default
@@ -207,7 +236,8 @@ const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg
 let data = null;        // { holdings, unpriced, usdPerEur, fxSource, at }
 let showHidden = false;
 let filter = { chain: null, wallet: null };   // set by a click on a chart; narrows the holdings table
-let refocus = null;     // legend button to focus again after the page is drawn anew
+let refocus = null;     // CSS selector of the button to focus again after the page is drawn anew
+const expanded = new Set();   // token groups that are open in the holdings table
 
 // ---- Helpers -------------------------------------------------------------
 function units(raw, decimals) {             // integer string -> float, without BigInt precision loss on the split
@@ -240,18 +270,21 @@ async function pool(jobs, limit) {           // run async jobs with bounded conc
   }));
   return out;
 }
-function parseAddresses(text) {
-  const seen = new Set(), list = [], bad = [];
-  for (const line of text.split('\n')) {
-    const t = line.trim(); if (!t) continue;
-    const m = t.match(/^([0-9A-Za-z]+)[\s,;:-]*(.*)$/);
-    if (!m || !(EVM_RE.test(m[1]) || BTC_RE.test(m[1]))) { bad.push(t); continue; }
-    const key = EVM_RE.test(m[1]) ? m[1].toLowerCase() : m[1];
-    if (seen.has(key)) continue; seen.add(key);
-    list.push({ addr: m[1], label: m[2].trim() });
-  }
-  return { list, bad };
+const wkey = addr => addr.toLowerCase();    // one key per wallet, for comparing and for saved data
+function parseLine(line) {                   // "address" or "address label" -> { addr, label }, or null
+  const m = line.trim().match(/^([0-9A-Za-z]+)[\s,;:-]*(.*)$/);
+  return m && (EVM_RE.test(m[1]) || BTC_RE.test(m[1])) ? { addr: m[1], label: m[2].trim() } : null;
 }
+// Every wallet and chain pair that is switched on. loadAll() reads exactly these.
+function wantedPairs() {
+  const out = [];
+  for (const w of cfg.addresses) for (const c of ALL_CHAINS) {
+    if (!w.off && cfg.chains.includes(c.id) && (c === BTC) === isBtc(w.addr)) out.push({ w, c, key: c.id + ':' + wkey(w.addr) });
+  }
+  return out;
+}
+// True when something is switched on that the last result does not cover.
+const needsLoad = () => !data || !Array.isArray(data.loaded) || wantedPairs().some(p => !data.loaded.includes(p.key));
 const short = a => a.slice(0, 6) + '…' + a.slice(-4);
 const walletName = w => w.label || short(w.addr);
 
@@ -344,10 +377,8 @@ async function loadFx(prices) {              // USD per 1 EUR
 }
 async function loadAll() {
   const errors = [];
-  const chains = CHAINS.filter(c => cfg.chains.includes(c.id));
-  const btc = cfg.chains.includes(BTC.id) ? [BTC] : [];
-  const jobs = [];
-  for (const w of cfg.addresses) for (const c of isBtc(w.addr) ? btc : chains) jobs.push(async () => {
+  const pairs = wantedPairs();
+  const jobs = pairs.map(({ w, c }) => async () => {
     try { return c === BTC ? await loadBtc(w) : await loadWalletChain(w, c); }
     catch (e) { errors.push(c.name + ' / ' + walletName(w) + ': ' + e.message); return []; }
   });
@@ -363,7 +394,7 @@ async function loadAll() {
     else unpriced.push(it);
   }
   holdings.sort((a, b) => b.valueUsd - a.valueUsd);
-  return { holdings, unpriced, errors, at: new Date(), ...fx };
+  return { holdings, unpriced, errors, at: new Date(), loaded: pairs.map(p => p.key), ...fx };
 }
 
 // ---- Rendering -----------------------------------------------------------
@@ -450,8 +481,12 @@ function render() {
   if (cfg.cur === 'EUR' && !data.usdPerEur) errBox.append(el('div', { className: 'err', textContent: 'No EUR rate available; showing USD.' }));
   $('summary').hidden = false;
 
+  // The saved result can hold more than what is switched on now; wallets and chains that are off are left out here.
+  const on = new Set(cfg.addresses.filter(a => !a.off).map(a => wkey(a.addr)));
+  const live = h => on.has(wkey(h.wallet.addr)) && cfg.chains.includes(h.chain.id);
+  const holdings = data.holdings.filter(live), unpriced = data.unpriced.filter(live);
   const hidden = new Set(cfg.hidden);
-  const counted = data.holdings.filter(h => !hidden.has(hkey(h)));
+  const counted = holdings.filter(h => !hidden.has(hkey(h)));
   const total = counted.reduce((s, h) => s + h.valueUsd, 0);
   $('total').textContent = money(total);
   $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin).';
@@ -460,12 +495,12 @@ function render() {
   // A colour belongs to a chain or a wallet, not to its rank: chains use their place in ALL_CHAINS,
   // wallets their place in the address list.
   const chainGroups = group(h => h.chain.id, h => h.chain.name).map(g => ({ ...g, slot: ALL_CHAINS.findIndex(c => c.id === g.key) }));
-  let walletGroups = group(h => h.wallet.addr.toLowerCase(), h => walletName(h.wallet));
+  let walletGroups = group(h => wkey(h.wallet.addr), h => walletName(h.wallet));
   if (walletGroups.length > 8) {             // only eight colours: the smallest wallets become one grey slice
     const tail = walletGroups.slice(7);
     walletGroups = walletGroups.slice(0, 7).concat({ key: 'other', name: tail.length + ' smaller wallets', v: tail.reduce((s, g) => s + g.v, 0), slot: -1 });
   }
-  const order = cfg.addresses.map(a => a.addr.toLowerCase());
+  const order = cfg.addresses.map(a => wkey(a.addr));
   const byOrder = walletGroups.filter(g => g.slot !== -1).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   walletGroups = walletGroups.map(g => g.slot === -1 ? g : { ...g, slot: byOrder.indexOf(g) });
   if (!chainGroups.some(g => g.key === filter.chain)) filter.chain = null;
@@ -476,12 +511,11 @@ function render() {
     render();
   };
   $('charts').hidden = !(total > 0);
-  $('walletBlock').hidden = cfg.addresses.length < 2;
+  $('walletBlock').hidden = on.size < 2;
   if (total > 0) {
     drawChart($('chainChart'), chainGroups, total, filter.chain, 'chain', pick('chain', 'chainChart'));
     drawChart($('walletChart'), walletGroups, total, filter.wallet, 'wallet', pick('wallet', 'walletChart'));
   }
-  if (refocus) { const b = document.querySelector(refocus); if (b && document.activeElement === document.body) b.focus(); refocus = null; }
 
   const picked = [filter.chain && chainGroups.find(g => g.key === filter.chain).name, filter.wallet && walletGroups.find(g => g.key === filter.wallet).name].filter(Boolean);
   const note = $('filterNote'); note.hidden = !picked.length; note.replaceChildren();
@@ -492,43 +526,80 @@ function render() {
   }
 
   const minUsd = (Number(cfg.minValue) || 0) / rate();
-  const rows = []; let small = 0, smallSum = 0, nHidden = 0;
-  for (const h of data.holdings) {
-    if (filter.chain && h.chain.id !== filter.chain) continue;
-    if (filter.wallet && h.wallet.addr.toLowerCase() !== filter.wallet) continue;
-    const isHidden = hidden.has(hkey(h));
-    if (isHidden) { nHidden++; if (!showHidden) continue; }
-    else if (h.valueUsd < minUsd) { small++; smallSum += h.valueUsd; continue; }
+  const share = v => total ? (100 * v / total).toFixed(1) + '%' : '–';
+  const inFilter = h => (!filter.chain || h.chain.id === filter.chain) && (!filter.wallet || wkey(h.wallet.addr) === filter.wallet);
+  const shown = holdings.filter(h => inFilter(h) && !hidden.has(hkey(h)));
+  const hiddenOnes = holdings.filter(h => inFilter(h) && hidden.has(hkey(h)));
+  const gap = () => cfg.group ? el('span', { className: 'tgap' }) : '';   // keeps token names in one line with the grouped rows
+  const holdingRow = (h, isHidden, isSub) => {
     const btn = el('button', { className: 'x', textContent: isHidden ? 'show' : '×', title: isHidden ? 'Include in totals again' : 'Hide and exclude from totals' });
     btn.setAttribute('aria-label', (isHidden ? 'Include ' : 'Hide ') + h.symbol + ' on ' + h.chain.name);
     btn.onclick = () => { const k = hkey(h); cfg.hidden = isHidden ? cfg.hidden.filter(x => x !== k) : cfg.hidden.concat(k); persist(); render(); };
     const tr = el('tr', {},
-      el('td', { className: 'tok', title: h.contract || 'native coin' }, el('b', { textContent: h.symbol }), el('small', { textContent: h.name !== h.symbol ? h.name : '' })),
+      el('td', { className: 'tok', title: h.contract || 'native coin' }, gap(), el('b', { textContent: h.symbol }), el('small', { textContent: h.name !== h.symbol ? h.name : '' })),
       el('td', { className: 'l', textContent: h.chain.name }),
       el('td', { className: 'l', textContent: walletName(h.wallet), title: h.wallet.addr }),
       el('td', { textContent: amt(h.amount) }),
       el('td', { textContent: price(h.priceUsd) }),
       el('td', { className: 'val', textContent: money(h.valueUsd) }),
-      el('td', { textContent: isHidden || !total ? '–' : (100 * h.valueUsd / total).toFixed(1) + '%' }),
+      el('td', { textContent: isHidden ? '–' : share(h.valueUsd) }),
       el('td', { className: 'act' }, btn));
-    if (isHidden) tr.className = 'off';
-    rows.push(tr);
+    if (isHidden) tr.className = 'off'; else if (isSub) tr.className = 'sub';
+    return tr;
+  };
+  // Group by token: same symbol and nearly the same price. The price test keeps a token that only
+  // copies a well-known symbol out of the group. `shown` is sorted by value, so the first holding
+  // of a group is its largest one and gives the group its price.
+  let groups = [];
+  for (const h of shown) {
+    const sym = h.symbol.toUpperCase();
+    let g = cfg.group && groups.find(x => x.sym === sym && Math.abs(h.priceUsd - x.price) <= 0.02 * x.price);
+    if (!g) groups.push(g = { key: sym + '@' + hkey(h), sym, price: h.priceUsd, items: [], v: 0, amount: 0 });
+    g.items.push(h); g.v += h.valueUsd; g.amount += h.amount;
   }
+  groups.sort((a, b) => b.v - a.v);
+  const places = (names, word) => { const u = [...new Set(names)]; return { textContent: u.length <= 2 ? u.join(', ') : u.length + ' ' + word, title: u.join(', ') }; };
+  const rows = []; let small = 0, smallSum = 0;
+  for (const g of groups) {
+    if (g.v < minUsd) { small++; smallSum += g.v; continue; }
+    if (g.items.length === 1) { rows.push(holdingRow(g.items[0], false, false)); continue; }
+    const open = expanded.has(g.key), first = g.items[0];
+    const tw = el('button', { className: 'tw', textContent: open ? '▾' : '▸' });
+    tw.dataset.g = g.key;
+    tw.setAttribute('aria-expanded', String(open));
+    tw.setAttribute('aria-label', (open ? 'Close the list of places that hold ' : 'Show each place that holds ') + first.symbol);
+    const tr = el('tr', { className: 'grp' },
+      el('td', { className: 'tok' }, tw, el('b', { textContent: first.symbol }), el('small', { textContent: first.name !== first.symbol ? first.name : '' })),
+      el('td', { className: 'l', ...places(g.items.map(h => h.chain.name), 'chains') }),
+      el('td', { className: 'l', ...places(g.items.map(h => walletName(h.wallet)), 'wallets') }),
+      el('td', { textContent: amt(g.amount) }),
+      el('td', { textContent: price(g.price) }),
+      el('td', { className: 'val', textContent: money(g.v) }),
+      el('td', { textContent: share(g.v) }),
+      el('td', { className: 'act' }));
+    tr.onclick = () => { if (open) expanded.delete(g.key); else expanded.add(g.key); refocus = '.tw[data-g="' + CSS.escape(g.key) + '"]'; render(); };
+    rows.push(tr);
+    if (open) for (const h of g.items) rows.push(holdingRow(h, false, true));
+  }
+  const nHidden = hiddenOnes.length;
+  if (showHidden) for (const h of hiddenOnes) rows.push(holdingRow(h, true, false));
   if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: 8, className: 'muted', textContent: picked.length ? 'Nothing to show for this selection.' : 'No priced holdings found.' })));
   $('rows').replaceChildren(...rows);
 
   const below = $('belowTable'); below.replaceChildren();
-  if (small) below.append(small + ' holdings below the threshold (' + money(smallSum) + ' in total, included in the totals). ');
+  if (small) below.append(small + (cfg.group ? ' tokens' : ' holdings') + ' below the threshold (' + money(smallSum) + ' in total, included in the totals). ');
   if (nHidden) { const a = el('a', { href: '#', textContent: showHidden ? 'Stop showing hidden' : 'Show ' + nHidden + ' hidden' }); a.onclick = e => { e.preventDefault(); showHidden = !showHidden; render(); }; below.append(a); }
 
-  $('unpricedBox').hidden = !data.unpriced.length;
-  $('unpricedSum').textContent = data.unpriced.length + ' tokens without a price (not in totals; mostly airdrop spam, but check for LP or vault tokens)';
-  $('unpriced').replaceChildren(...data.unpriced.slice(0, 300).map(u => el('tr', {},
+  $('unpricedBox').hidden = !unpriced.length;
+  $('unpricedSum').textContent = unpriced.length + ' tokens without a price (not in totals; mostly airdrop spam, but check for LP or vault tokens)';
+  $('unpriced').replaceChildren(...unpriced.slice(0, 300).map(u => el('tr', {},
     el('td', { className: 'tok' }, el('b', { textContent: u.symbol }), el('small', { textContent: u.name })),
     el('td', { className: 'l', textContent: u.chain.name }),
     el('td', { className: 'l', textContent: walletName(u.wallet) }),
     el('td', { textContent: amt(u.amount) }),
     el('td', { className: 'l contract', textContent: u.contract || '' }))));
+
+  if (refocus) { const b = document.querySelector(refocus); if (b && document.activeElement === document.body) b.focus(); refocus = null; }
 }
 
 // ---- Last result ---------------------------------------------------------
@@ -566,24 +637,75 @@ async function refresh() {
 }
 
 // ---- Wiring --------------------------------------------------------------
+function walletRow(w) {                      // one row of the wallet list in the settings
+  const show = el('input', { type: 'checkbox', checked: !w.off, title: 'Include this wallet' });
+  show.setAttribute('aria-label', 'Include this wallet');
+  const label = el('input', { type: 'text', className: 'wlabel', value: w.label || '', placeholder: 'Label', maxLength: 40 });
+  label.setAttribute('aria-label', 'Wallet label');
+  const addr = el('input', { type: 'text', className: 'waddr', value: w.addr || '', placeholder: '0x… or bc1…', spellcheck: false, autocomplete: 'off' });
+  addr.setAttribute('aria-label', 'Wallet address');
+  const del = el('button', { type: 'button', className: 'x', textContent: '×', title: 'Remove this wallet' });
+  del.setAttribute('aria-label', 'Remove this wallet');
+  const row = el('div', { className: 'wrow' }, el('span', { className: 'wshow' }, show), label, addr, del);
+  del.onclick = () => { row.remove(); if (!$('wallets').children.length) $('wallets').append(walletRow({})); };
+  addr.addEventListener('paste', e => {      // several lines pasted at once: one wallet row for each line
+    const lines = (e.clipboardData.getData('text') || '').split('\n').map(t => t.trim()).filter(Boolean);
+    if (lines.length < 2) return;
+    e.preventDefault();
+    const parsed = lines.map(t => parseLine(t) || { addr: t, label: '' });
+    addr.value = parsed[0].addr; if (parsed[0].label) label.value = parsed[0].label;
+    row.after(...parsed.slice(1).map(walletRow));
+  });
+  return row;
+}
+function readWallets() {                     // the wallet rows as a list, or null if a row has an error
+  const list = [], seen = new Set(); let ok = true;
+  for (const row of $('wallets').children) {
+    const [show, label, addr] = row.querySelectorAll('input');
+    row.querySelector('.werr')?.remove(); addr.removeAttribute('aria-invalid');
+    let a = addr.value.trim(), l = label.value.trim();
+    if (!a && !l) continue;                  // an empty row is not an error
+    const p = parseLine(a);                  // also accepts "address label" typed into the address field
+    let problem = '';
+    if (!p) problem = 'This is not an EVM or Bitcoin address.';
+    else if (seen.has(wkey(p.addr))) problem = 'This address is already in the list.';
+    if (problem) { ok = false; addr.setAttribute('aria-invalid', 'true'); row.append(el('div', { className: 'werr', textContent: problem })); continue; }
+    seen.add(wkey(p.addr));
+    const w = { addr: p.addr, label: l || p.label };
+    if (!show.checked) w.off = true;
+    list.push(w);
+  }
+  return ok ? list : null;
+}
 function fillSettings() {
-  $('addrs').value = cfg.addresses.map(a => a.addr + (a.label ? ' ' + a.label : '')).join('\n');
+  $('wallets').replaceChildren(...(cfg.addresses.length ? cfg.addresses : [{}]).map(walletRow));
   $('minv').value = cfg.minValue;
   $('cur').value = cfg.cur;
+  $('group').checked = cfg.group;
   $('chains').replaceChildren(...ALL_CHAINS.map(c => {
     const cb = el('input', { type: 'checkbox', value: c.id, checked: cfg.chains.includes(c.id) });
     return el('label', {}, cb, ' ' + c.name);
   }));
 }
+$('addWallet').onclick = () => { const row = walletRow({}); $('wallets').append(row); row.querySelector('.wlabel').focus(); };
+$('group').onchange = () => { cfg.group = $('group').checked; persist(); render(); };
 $('toggleSettings').onclick = () => { $('settings').hidden = !$('settings').hidden; };
 new MutationObserver(() => $('toggleSettings').setAttribute('aria-expanded', String(!$('settings').hidden))).observe($('settings'), { attributes: true, attributeFilter: ['hidden'] });
 $('save').onclick = () => {
-  const { list, bad } = parseAddresses($('addrs').value);
-  if (bad.length) { $('status').textContent = 'Not a valid address: ' + bad[0].slice(0, 30); return; }
+  const list = readWallets();
+  if (!list) { $('status').textContent = 'Check the wallet list.'; return; }
   cfg.addresses = list;
   cfg.chains = [...document.querySelectorAll('#chains input:checked')].map(i => i.value);
   cfg.minValue = Math.max(0, Number($('minv').value) || 0);
-  persist(); $('settings').hidden = true; refresh();
+  persist(); fillSettings(); $('settings').hidden = true;
+  if (data) {                                // keep the saved result in step with the list: new labels, removed wallets
+    const byKey = new Map(list.map(w => [wkey(w.addr), w]));
+    const remap = l => l.filter(h => byKey.has(wkey(h.wallet.addr))).map(h => ({ ...h, wallet: byKey.get(wkey(h.wallet.addr)) }));
+    data.holdings = remap(data.holdings); data.unpriced = remap(data.unpriced);
+    saveData();
+  }
+  if (!list.length || needsLoad()) refresh();   // loads only when something new was switched on
+  else { $('status').textContent = updatedText(); render(); }
 };
 $('cur').onchange = () => { cfg.cur = $('cur').value; persist(); render(); };
 $('refresh').onclick = refresh;

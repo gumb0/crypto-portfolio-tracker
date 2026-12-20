@@ -9,10 +9,14 @@ There is no server, no account and no API key. Your addresses, settings and the 
 ## How to use it
 
 1. Open the page and click **Settings**.
-2. Paste your addresses, one per line. You can write a label after each address, for example `0x1234… main`.
-3. Tick the chains you want and click **Save and load**.
+2. Add a row for each wallet: a label and an address. To add many at once, paste several lines into an address field, one address per line with an optional label after it.
+3. Tick the chains you want and click **Save**.
 
-The page reads balances and prices only when you click **Refresh** or **Save and load**. When you open it again, it shows the last result and the time it was loaded.
+Untick a wallet to leave it out of the totals without deleting it.
+
+The page reads balances and prices only when you click **Refresh**, or when you save a wallet or chain that has no balances loaded yet. When you open it again, it shows the last result and the time it was loaded.
+
+With **Group by token** ticked, a token held in several wallets or chains is one row. Click the row to see each place.
 
 Click a slice of a chart, or a row of its legend, to show only that chain or wallet in the table. Click it again to show everything.
 
