@@ -4,13 +4,17 @@ One HTML page that reads the balances of your wallet addresses, prices them, and
 
 Open it here: https://gumb0.github.io/crypto-portfolio-tracker/
 
-There is no server, no account and no API key. Your addresses and settings are saved only in your browser (`localStorage`). They are not in this repository.
+There is no server, no account and no API key. Your addresses, settings and the last loaded balances are saved only in your browser (`localStorage`). They are not in this repository.
 
 ## How to use it
 
 1. Open the page and click **Settings**.
 2. Paste your addresses, one per line. You can write a label after each address, for example `0x1234… main`.
 3. Tick the chains you want and click **Save and load**.
+
+The page reads balances and prices only when you click **Refresh** or **Save and load**. When you open it again, it shows the last result and the time it was loaded.
+
+Click a slice of a chart, or a row of its legend, to show only that chain or wallet in the table. Click it again to show everything.
 
 The × on a row hides that holding and removes it from the total. Use it for airdropped tokens that have a price but cannot be sold.
 
@@ -40,7 +44,7 @@ Your browser calls these services directly, so they see your addresses and your 
 python3 -m http.server 8817 --bind 127.0.0.1
 ```
 
-Then open http://127.0.0.1:8817/. Settings are saved per address of the page, so the local copy and the GitHub Pages copy each keep their own list.
+Then open http://127.0.0.1:8817/. Settings are saved per web address of the page, so the local copy and the GitHub Pages copy each keep their own list.
 
 `CLAUDE.md` has the notes on the design and on how each API was checked.
 

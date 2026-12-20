@@ -124,7 +124,7 @@
       <span class="spacer"></span>
       <button id="save" class="primary">Save and load</button>
     </div>
-    <p class="note">Settings are stored only in this browser (localStorage). EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
+    <p class="note">Settings and the last loaded balances are stored only in this browser (localStorage). Balances are read again only when you press Refresh or Save and load. EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
   </section>
 
   <div id="errors"></div>
@@ -188,6 +188,7 @@ const PRICE_BATCH = 80;
 const RPC_BATCH = 100;                    // rpc.monad.xyz refuses more than 100 calls in one request
 const MIN_CONFIDENCE = 0.5;               // DefiLlama confidence below this counts as unpriced
 const STORE_KEY = 'cryptoPortfolio.v1';
+const DATA_KEY = 'cryptoPortfolio.data.v1';   // the last loaded balances and prices, shown again when the page is opened
 const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 const BTC_RE = /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
 const isBtc = a => !EVM_RE.test(a);
@@ -530,11 +531,35 @@ function render() {
     el('td', { className: 'l contract', textContent: u.contract || '' }))));
 }
 
+// ---- Last result ---------------------------------------------------------
+// The page loads from the network only when a button is pressed. Between visits it shows the
+// last result, kept in localStorage. Chains are saved by id and looked up again when read.
+function updatedText() {
+  const sameDay = data.at.toDateString() === new Date().toDateString();
+  return 'Updated ' + (sameDay ? data.at.toLocaleTimeString() : data.at.toLocaleString());
+}
+function saveData() {
+  const flat = list => list.map(h => ({ ...h, chain: h.chain.id }));
+  try { localStorage.setItem(DATA_KEY, JSON.stringify({ ...data, holdings: flat(data.holdings), unpriced: flat(data.unpriced), at: data.at.toISOString() })); }
+  catch (e) { localStorage.removeItem(DATA_KEY); }   // too large for the browser's storage: go without a saved copy
+}
+function loadSavedData() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DATA_KEY));
+    if (!d || !Array.isArray(d.holdings)) return null;
+    const full = list => list.map(h => ({ ...h, chain: ALL_CHAINS.find(c => c.id === h.chain) })).filter(h => h.chain);
+    return { ...d, holdings: full(d.holdings), unpriced: full(d.unpriced || []), errors: d.errors || [], at: new Date(d.at) };
+  } catch (e) { return null; }
+}
+
 async function refresh() {
-  if (!cfg.addresses.length) { $('settings').hidden = false; $('status').textContent = 'Add an address to start.'; return; }
+  if (!cfg.addresses.length) {               // nothing to show any more: also drop the saved result
+    data = null; localStorage.removeItem(DATA_KEY); $('summary').hidden = true; $('errors').replaceChildren();
+    $('settings').hidden = false; $('status').textContent = 'Add an address to start.'; return;
+  }
   if (!cfg.chains.length) { $('settings').hidden = false; $('status').textContent = 'Select at least one chain.'; return; }
   $('refresh').disabled = true; $('status').textContent = 'Loading…';
-  try { data = await loadAll(); $('status').textContent = 'Updated ' + data.at.toLocaleTimeString(); }
+  try { data = await loadAll(); saveData(); $('status').textContent = updatedText(); }
   catch (e) { $('status').textContent = 'Failed: ' + e.message; }
   $('refresh').disabled = false;
   render();
@@ -563,7 +588,10 @@ $('save').onclick = () => {
 $('cur').onchange = () => { cfg.cur = $('cur').value; persist(); render(); };
 $('refresh').onclick = refresh;
 fillSettings();
-refresh();
+data = loadSavedData();
+if (data) { $('status').textContent = updatedText(); render(); }
+else if (!cfg.addresses.length) { $('settings').hidden = false; $('status').textContent = 'Add an address to start.'; }
+else $('status').textContent = 'Nothing loaded yet. Press Refresh.';
 </script>
 </body>
 </html>
