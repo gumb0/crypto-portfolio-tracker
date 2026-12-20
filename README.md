@@ -26,7 +26,7 @@ The × on a row hides that holding and removes it from the total. Use it for air
 
 | Chain | Source |
 |---|---|
-| Ethereum, Gnosis, Arbitrum, Optimism, Base, Polygon | [Blockscout](https://www.blockscout.com/) explorers |
+| Ethereum, Gnosis, Arbitrum, Optimism, Base, Polygon | [Blockscout](https://www.blockscout.com/) explorers. Balances that have a price are then read again from the chain through the public [publicnode.com](https://www.publicnode.com/) nodes, because an explorer can show an old number |
 | Monad | the public node `rpc.monad.xyz`, with the [Monad](https://github.com/monad-crypto/token-list) and CoinGecko token lists |
 | Bitcoin | [mempool.space](https://mempool.space/), or blockstream.info if that fails |
 

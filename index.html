@@ -27,6 +27,12 @@
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 var(--sans); }
   main { max-width:1120px; margin:0 auto; padding:28px 20px 72px; }
   header { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  #status { font-variant-numeric:tabular-nums; }
+  /* Progress of a load. It keeps its place when idle, so the page does not jump when a load starts. */
+  #bar { height:4px; margin-top:10px; border-radius:2px; background:var(--line); overflow:hidden; visibility:hidden; }
+  #bar.on { visibility:visible; }
+  #bar i { display:block; height:100%; border-radius:2px; background:var(--accent); transform-origin:left; transform:scaleX(0); }
+  @media (prefers-reduced-motion: no-preference) { #bar.on i { transition:transform .3s ease-out; } }
   h1 { font:700 26px/1.2 var(--serif); margin:0 6px 0 0; }
   h2 { font:700 20px/1.25 var(--serif); margin:0 0 12px; }
   .spacer { flex:1; }
@@ -137,6 +143,7 @@
     <button id="refresh" class="primary">Refresh</button>
     <button id="toggleSettings" aria-expanded="false" aria-controls="settings">Settings</button>
   </header>
+  <div id="bar" role="progressbar" aria-label="Loading balances and prices" aria-valuemin="0" aria-valuemax="100"><i></i></div>
 
   <section id="settings" class="card" hidden>
     <h3 id="walletsHead">Wallets</h3>
@@ -199,16 +206,17 @@
 
 <script>
 // ---- Configuration -------------------------------------------------------
-// To add a chain: Blockscout host, DefiLlama chain name, and the CoinGecko id of its native coin.
+// To add a chain: Blockscout host, DefiLlama chain name, the CoinGecko id of its native coin, and an
+// RPC node (`check`) that allows calls from a browser and takes RPC_BATCH calls in one request.
 // Use the host listed at https://chains.blockscout.com/api/chains/{chainId}. Old hosts that redirect
 // (gnosis.blockscout.com, optimism.blockscout.com) fail in a browser: the redirect has no CORS header.
 const CHAINS = [
-  { id:'eth',  name:'Ethereum', host:'eth.blockscout.com',      llama:'ethereum', native:'ETH',  nativeCg:'ethereum' },
-  { id:'gno',  name:'Gnosis',   host:'gnosisscan.io',           llama:'xdai',     native:'xDAI', nativeCg:'xdai' },
-  { id:'arb',  name:'Arbitrum', host:'arbitrum.blockscout.com', llama:'arbitrum', native:'ETH',  nativeCg:'ethereum' },
-  { id:'op',   name:'Optimism', host:'explorer.optimism.io',    llama:'optimism', native:'ETH',  nativeCg:'ethereum' },
-  { id:'base', name:'Base',     host:'base.blockscout.com',     llama:'base',     native:'ETH',  nativeCg:'ethereum' },
-  { id:'pol',  name:'Polygon',  host:'polygon.blockscout.com',  llama:'polygon',  native:'POL',  nativeCg:'polygon-ecosystem-token' },
+  { id:'eth',  name:'Ethereum', host:'eth.blockscout.com',      llama:'ethereum', native:'ETH',  nativeCg:'ethereum', check:'https://ethereum-rpc.publicnode.com' },
+  { id:'gno',  name:'Gnosis',   host:'gnosisscan.io',           llama:'xdai',     native:'xDAI', nativeCg:'xdai', check:'https://gnosis-rpc.publicnode.com' },
+  { id:'arb',  name:'Arbitrum', host:'arbitrum.blockscout.com', llama:'arbitrum', native:'ETH',  nativeCg:'ethereum', check:'https://arbitrum-one-rpc.publicnode.com' },
+  { id:'op',   name:'Optimism', host:'explorer.optimism.io',    llama:'optimism', native:'ETH',  nativeCg:'ethereum', check:'https://optimism-rpc.publicnode.com' },
+  { id:'base', name:'Base',     host:'base.blockscout.com',     llama:'base',     native:'ETH',  nativeCg:'ethereum', check:'https://base-rpc.publicnode.com' },
+  { id:'pol',  name:'Polygon',  host:'polygon.blockscout.com',  llama:'polygon',  native:'POL',  nativeCg:'polygon-ecosystem-token', check:'https://polygon-bor-rpc.publicnode.com' },
   // Monad has no Blockscout explorer. Balances are read from a public RPC node instead, which cannot
   // list the tokens of an address, so only the tokens named in these public token lists are checked.
   { id:'mon',  name:'Monad',    rpc:'https://rpc.monad.xyz',     llama:'monad',    native:'MON',  nativeCg:'monad',
@@ -218,7 +226,7 @@ const BTC = { id:'btc', name:'Bitcoin', native:'BTC', nativeCg:'bitcoin' };
 const BTC_APIS = ['https://mempool.space/api/address/', 'https://blockstream.info/api/address/'];  // same response format; second is the fallback
 const MAX_TOKENS_PER_WALLET_CHAIN = 800;  // cap on tokens sent for pricing (spam-heavy wallets)
 const PRICE_BATCH = 80;
-const RPC_BATCH = 100;                    // rpc.monad.xyz refuses more than 100 calls in one request
+const RPC_BATCH = 100;                    // rpc.monad.xyz refuses more than 100 calls in one request; the publicnode.com nodes accept 100
 const MIN_CONFIDENCE = 0.5;               // DefiLlama confidence below this counts as unpriced
 const STORE_KEY = 'cryptoPortfolio.v1';
 const DATA_KEY = 'cryptoPortfolio.data.v1';   // the last loaded balances and prices, shown again when the page is opened
@@ -305,24 +313,31 @@ function loadTokenList(chain) {
     return [...byAddr.values()];
   })();
 }
+// Reads balances of one wallet from an RPC node. `contracts` is a list of token addresses; null means
+// the native coin. Returns integer strings in the same order. A call that failed (for example a
+// contract that is not a token) gives undefined.
+async function rpcBalances(url, addr, contracts) {
+  const balanceOf = '0x70a08231' + addr.slice(2).toLowerCase().padStart(64, '0');
+  const calls = contracts.map((c, id) => c
+    ? { jsonrpc: '2.0', id, method: 'eth_call', params: [{ to: c, data: balanceOf }, 'latest'] }
+    : { jsonrpc: '2.0', id, method: 'eth_getBalance', params: [addr, 'latest'] });
+  const out = [];
+  for (let i = 0; i < calls.length; i += RPC_BATCH) {
+    const answers = await getJSON(url, { body: calls.slice(i, i + RPC_BATCH) });
+    if (!Array.isArray(answers)) throw new Error((answers && answers.error && answers.error.message) || 'bad RPC answer');
+    for (const a of answers) if (a && typeof a.result === 'string' && /^0x[0-9a-f]+$/i.test(a.result)) out[a.id] = BigInt(a.result).toString();
+  }
+  return out;
+}
 async function loadWalletRpc(w, chain) {     // for chains without a Blockscout explorer
   const tokens = await loadTokenList(chain);
-  const balanceOf = '0x70a08231' + w.addr.slice(2).toLowerCase().padStart(64, '0');
-  const calls = [{ jsonrpc: '2.0', id: 0, method: 'eth_getBalance', params: [w.addr, 'latest'] }]
-    .concat(tokens.map((t, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'eth_call', params: [{ to: t.address, data: balanceOf }, 'latest'] })));
-  const results = [];                        // hex strings, indexed by call id
-  for (let i = 0; i < calls.length; i += RPC_BATCH) {
-    const answers = await getJSON(chain.rpc, { body: calls.slice(i, i + RPC_BATCH) });
-    if (!Array.isArray(answers)) throw new Error((answers && answers.error && answers.error.message) || 'bad RPC answer');
-    for (const a of answers) if (a && typeof a.result === 'string' && /^0x[0-9a-f]+$/i.test(a.result)) results[a.id] = a.result;
-  }
+  const results = await rpcBalances(chain.rpc, w.addr, [null].concat(tokens.map(t => t.address)));
   if (results[0] === undefined) throw new Error('RPC gave no balance');
-  const dec = hex => BigInt(hex).toString();   // a failed call (a contract that is not a token) stays undefined and is skipped
   const items = [];
-  const nativeAmt = units(dec(results[0]), 18);
+  const nativeAmt = units(results[0], 18);
   if (nativeAmt > 0) items.push({ chain, wallet: w, symbol: chain.native, name: chain.native, amount: nativeAmt, contract: null, priceKey: 'coingecko:' + chain.nativeCg });
   tokens.forEach((t, i) => {
-    const amount = results[i + 1] ? units(dec(results[i + 1]), t.decimals) : 0;
+    const amount = results[i + 1] ? units(results[i + 1], t.decimals) : 0;
     if (amount > 0) items.push({ chain, wallet: w, symbol: t.symbol || '?', name: t.name || '', amount, contract: t.address, priceKey: chain.llama + ':' + t.address.toLowerCase() });
   });
   return items;
@@ -344,7 +359,7 @@ async function loadWalletChain(w, chain) {
     const contract = tk.address_hash || tk.address; if (!contract) continue;
     const amount = units(t.value, tk.decimals); if (!(amount > 0)) continue;
     if (++n > MAX_TOKENS_PER_WALLET_CHAIN) break;
-    items.push({ chain, wallet: w, symbol: tk.symbol || '?', name: tk.name || '', amount, contract, priceKey: chain.llama + ':' + contract.toLowerCase() });
+    items.push({ chain, wallet: w, symbol: tk.symbol || '?', name: tk.name || '', amount, contract, decimals: tk.decimals, priceKey: chain.llama + ':' + contract.toLowerCase() });
   }
   return items;
 }
@@ -379,23 +394,54 @@ async function loadFx(prices) {              // USD per 1 EUR
   if (p > 0) return { usdPerEur: p, fxSource: 'EURC market price (ECB rate unavailable)' };
   return { usdPerEur: null, fxSource: '' };
 }
-async function loadAll() {
+// Blockscout can show an old balance: it reads a token balance again only after a Transfer event,
+// and some contracts change balances without one (old SAI burns, tokens that grow by themselves).
+// So every balance that has a price is read again from an RPC node. `items` are the priced items of
+// one wallet on one chain; their amounts are replaced.
+async function confirmOnChain(chain, w, items) {
+  const results = await rpcBalances(chain.check, w.addr, items.map(it => it.contract));
+  items.forEach((it, i) => { if (results[i] !== undefined) it.amount = units(results[i], it.contract ? it.decimals : 18); });
+}
+// `step(text, part)` is called as the work moves on; `part` goes from 0 to 1.
+async function loadAll(step) {
   const errors = [];
   const pairs = wantedPairs();
+  let done = 0;
+  step('Reading balances, 0 of ' + pairs.length, 0);
   const jobs = pairs.map(({ w, c }) => async () => {
-    try { return c === BTC ? await loadBtc(w) : await loadWalletChain(w, c); }
-    catch (e) { errors.push(c.name + ' / ' + walletName(w) + ': ' + e.message); return []; }
+    let got = [];
+    try { got = c === BTC ? await loadBtc(w) : await loadWalletChain(w, c); }
+    catch (e) { errors.push(c.name + ' / ' + walletName(w) + ': ' + e.message); }
+    done++; step('Reading balances, ' + done + ' of ' + pairs.length, 0.6 * done / pairs.length);
+    return got;
   });
   const items = (await pool(jobs, 4)).flat();
+  step('Reading prices', 0.6);
   const keys = [...new Set(items.map(i => i.priceKey).concat('coingecko:euro-coin'))];
   let prices = {};
   try { prices = await loadPrices(keys); } catch (e) { errors.push('Prices (DefiLlama): ' + e.message); }
   const fx = await loadFx(prices);
+
+  const toCheck = new Map();                 // "chain:wallet" -> priced items read from Blockscout
+  for (const it of items) {
+    if (!it.chain.check || !(prices[it.priceKey] > 0)) continue;
+    const k = it.chain.id + ':' + wkey(it.wallet.addr);
+    toCheck.set(k, (toCheck.get(k) || []).concat(it));
+  }
+  const groups = [...toCheck.values()];
+  done = 0;
+  if (groups.length) step('Confirming balances on chain, 0 of ' + groups.length, 0.75);
+  await pool(groups.map(g => async () => {
+    try { await confirmOnChain(g[0].chain, g[0].wallet, g); }
+    catch (e) { errors.push('the on-chain check for ' + g[0].chain.name + ' / ' + walletName(g[0].wallet) + ' (' + e.message + '). These balances come from the explorer only.'); }
+    done++; step('Confirming balances on chain, ' + done + ' of ' + groups.length, 0.75 + 0.25 * done / groups.length);
+  }), 4);
+
   const holdings = [], unpriced = [];
   for (const it of items) {
     const p = prices[it.priceKey];
-    if (p > 0) holdings.push({ ...it, priceUsd: p, valueUsd: p * it.amount });
-    else unpriced.push(it);
+    if (!(p > 0)) unpriced.push(it);
+    else if (it.amount > 0) holdings.push({ ...it, priceUsd: p, valueUsd: p * it.amount });   // the check may have found zero
   }
   holdings.sort((a, b) => b.valueUsd - a.valueUsd);
   return { holdings, unpriced, errors, at: new Date(), loaded: pairs.map(p => p.key), ...fx };
@@ -494,7 +540,7 @@ function render() {
   const counted = holdings.filter(h => !hidden.has(hkey(h)));
   const total = counted.reduce((s, h) => s + h.valueUsd, 0);
   $('total').textContent = money(total);
-  $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin).';
+  $('fx').textContent = (data.usdPerEur ? '1 EUR = ' + data.usdPerEur.toFixed(4) + ' USD (' + data.fxSource + '). ' : '') + 'Prices: DefiLlama. Balances: Blockscout, confirmed on chain through publicnode.com (EVM), rpc.monad.xyz (Monad), mempool.space (Bitcoin).';
 
   // Which token a holding belongs to: same symbol and nearly the same price. The price test keeps a
   // token that only copies a well-known symbol out of the group. `holdings` is sorted by value, so
@@ -653,10 +699,16 @@ async function refresh() {
     $('settings').hidden = false; $('status').textContent = 'Add an address to start.'; return;
   }
   if (!cfg.chains.length) { $('settings').hidden = false; $('status').textContent = 'Select at least one chain.'; return; }
-  $('refresh').disabled = true; $('status').textContent = 'Loading…';
-  try { data = await loadAll(); saveData(); $('status').textContent = updatedText(); }
+  const bar = $('bar');
+  const step = (text, part) => {
+    $('status').textContent = text + '…';
+    bar.setAttribute('aria-valuenow', Math.round(part * 100)); bar.setAttribute('aria-valuetext', text);
+    bar.firstElementChild.style.transform = 'scaleX(' + part + ')';
+  };
+  $('refresh').disabled = true; bar.classList.add('on');
+  try { data = await loadAll(step); saveData(); $('status').textContent = updatedText(); }
   catch (e) { $('status').textContent = 'Failed: ' + e.message; }
-  $('refresh').disabled = false;
+  $('refresh').disabled = false; bar.classList.remove('on');
   render();
 }
 
