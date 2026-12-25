@@ -119,7 +119,17 @@
   tbody td { height:43px; }                  /* same row height with or without a button in the row */
   tbody tr:hover { background:var(--wash); }
   tbody tr:last-child td { border-bottom:0; }
-  th:first-child, td:first-child, th.l, td.l { text-align:left; }
+  th:first-child, td:first-child, th.l, td.l, td.tok { text-align:left; }
+  /* A tick box in front of each holdings row. The label is larger than the box, so it is easy to hit. */
+  th.sel, td.sel { padding:2px 0 2px 4px; width:1%; }
+  .sel label { display:grid; place-items:center; width:32px; height:32px; cursor:pointer; }
+  .sel input { vertical-align:0; cursor:pointer; }
+  tbody tr:has(.sel input:checked) { background:color-mix(in srgb, var(--accent) 10%, transparent); }
+  /* The sum of the ticked rows. It stays at the bottom of the window while the table is longer than the window. */
+  #selBar { position:sticky; bottom:0; display:flex; align-items:baseline; gap:6px 12px; flex-wrap:wrap; padding:10px 0; background:var(--card); border-top:1px solid var(--line); }
+  #selBar[hidden] { display:none; }
+  #selValue { font:700 20px/1.25 var(--serif); font-variant-numeric:tabular-nums; }
+  #selClear { margin-left:auto; align-self:center; }
   td.tok { max-width:200px; overflow:hidden; text-overflow:ellipsis; }
   td.tok small { color:var(--muted); margin-left:8px; font-size:13px; }
   td.val { font-weight:600; }
@@ -128,7 +138,7 @@
   tr.off { opacity:.55; }
   .x { border:0; background:none; color:var(--muted); min-width:32px; min-height:32px; padding:0 6px; border-radius:7px; font-size:16px; line-height:1; }
   .x:hover { background:var(--line); color:var(--text); }
-  @media (pointer: coarse) { .x { min-width:44px; min-height:44px; } button, select { min-height:44px; } .leg { min-height:44px; } }
+  @media (pointer: coarse) { .x { min-width:44px; min-height:44px; } button, select { min-height:44px; } .leg { min-height:44px; } .sel label { width:44px; height:44px; } }
   #belowTable:not(:empty) { margin-top:12px; font-size:13.5px; }
   details { margin-top:18px; }
   summary { cursor:pointer; color:var(--muted); padding:6px 0; }
@@ -192,9 +202,15 @@
       <div id="filterNote" class="muted" hidden></div>
       <div class="tablewrap">
         <table>
-          <thead><tr><th>Token</th><th class="l">Chain</th><th class="l">Wallet</th><th>Balance</th><th>Price</th><th>Value</th><th>Share</th><th><span hidden>Hide</span></th></tr></thead>
+          <thead><tr><th class="sel"><label><input type="checkbox" id="selAll" aria-label="Select all rows"></label></th><th class="l">Token</th><th class="l">Chain</th><th class="l">Wallet</th><th>Balance</th><th>Price</th><th>Value</th><th>Share</th><th><span hidden>Hide</span></th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
+      </div>
+      <div id="selBar" role="status" hidden>
+        <span class="muted">Selected</span>
+        <span id="selValue"></span>
+        <span id="selInfo" class="muted"></span>
+        <button id="selClear" type="button">Clear selection</button>
       </div>
       <div id="belowTable" class="muted"></div>
     </section>
@@ -265,6 +281,7 @@ try {
 const persist = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} };
 let data = null;        // { holdings, unpriced, usdPerEur, fxSource, at }
 let showHidden = false;
+const selected = new Set();   // holdings ticked in the table, by hkey(); not saved
 let filter = { chain: null, wallet: null, token: null };   // set by a click on a chart; narrows the holdings table
 let refocus = null;     // CSS selector of the button to focus again after the page is drawn anew
 const expanded = new Set();   // token groups that are open in the holdings table
@@ -759,11 +776,26 @@ function render() {
   const hiddenOnes = holdings.filter(h => inFilter(h) && hidden.has(hkey(h)));
   const gap = () => cfg.group ? el('span', { className: 'tgap' }) : '';   // keeps token names in one line with the grouped rows
   const tip = h => h.name && h.name !== h.symbol ? h.name : h.symbol;   // the full token name is in the tooltip, the column shows the ticker only
+  // The tick box cell of a row. `items` are the holdings behind the row: one, or all places of a token.
+  const selCell = (items, name, key) => {
+    const n = items.filter(h => selected.has(hkey(h))).length, all = n === items.length;
+    const box = el('input', { type: 'checkbox', checked: all, indeterminate: n > 0 && !all });
+    box.dataset.sel = key;
+    box.setAttribute('aria-label', 'Select ' + name);
+    box.onchange = () => {
+      for (const h of items) if (all) selected.delete(hkey(h)); else selected.add(hkey(h));
+      refocus = 'input[data-sel="' + CSS.escape(key) + '"]'; render();
+    };
+    const td = el('td', { className: 'sel' }, el('label', {}, box));
+    td.onclick = e => e.stopPropagation();   // a click here must not open or close a grouped row
+    return td;
+  };
   const holdingRow = (h, isHidden, isSub) => {
     const btn = el('button', { className: 'x', textContent: isHidden ? 'show' : '×', title: isHidden ? 'Include in totals again' : 'Hide and exclude from totals' });
     btn.setAttribute('aria-label', (isHidden ? 'Include ' : 'Hide ') + h.symbol + ' on ' + h.chain.name);
     btn.onclick = () => { const k = hkey(h); cfg.hidden = isHidden ? cfg.hidden.filter(x => x !== k) : cfg.hidden.concat(k); persist(); render(); };
     const tr = el('tr', {},
+      isHidden ? el('td', { className: 'sel' }) : selCell([h], h.symbol + ' on ' + h.chain.name + ', ' + walletName(h.wallet), hkey(h)),
       el('td', { className: 'tok', title: tip(h) + '\n' + (h.contract || 'native coin') }, gap(), el('b', { textContent: h.symbol })),
       el('td', { className: 'l', textContent: h.chain.name }),
       el('td', { className: 'l', textContent: walletName(h.wallet), title: h.wallet.addr }),
@@ -785,9 +817,10 @@ function render() {
   }
   groups.sort((a, b) => b.v - a.v);
   const places = (names, word) => { const u = [...new Set(names)]; return { textContent: u.length <= 2 ? u.join(', ') : u.length + ' ' + word, title: u.join(', ') }; };
-  const rows = []; let small = 0, smallSum = 0;
+  const rows = [], selectable = []; let small = 0, smallSum = 0;   // selectable: the holdings behind the rows that have a tick box
   for (const g of groups) {
     if (g.v < minUsd) { small++; smallSum += g.v; continue; }
+    selectable.push(...g.items);
     if (g.items.length === 1) { rows.push(holdingRow(g.items[0], false, false)); continue; }
     const open = expanded.has(g.key), first = g.items[0];
     const tw = el('button', { className: 'tw', textContent: open ? '▾' : '▸' });
@@ -795,6 +828,7 @@ function render() {
     tw.setAttribute('aria-expanded', String(open));
     tw.setAttribute('aria-label', (open ? 'Close the list of places that hold ' : 'Show each place that holds ') + first.symbol);
     const tr = el('tr', { className: 'grp' },
+      selCell(g.items, 'all ' + first.symbol, 'g:' + g.key),
       el('td', { className: 'tok', title: tip(first) }, tw, el('b', { textContent: first.symbol })),
       el('td', { className: 'l', ...places(g.items.map(h => h.chain.name), 'chains') }),
       el('td', { className: 'l', ...places(g.items.map(h => walletName(h.wallet)), 'wallets') }),
@@ -809,8 +843,21 @@ function render() {
   }
   const nHidden = hiddenOnes.length;
   if (showHidden) for (const h of hiddenOnes) rows.push(holdingRow(h, true, false));
-  if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: 8, className: 'muted', textContent: picked.length ? 'Nothing to show for this selection.' : 'No priced holdings found.' })));
+  if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: 9, className: 'muted', textContent: picked.length ? 'Nothing to show for this selection.' : 'No priced holdings found.' })));
   $('rows').replaceChildren(...rows);
+
+  // Only ticked holdings that have a row now are summed. A ticked holding that a chart filter leaves
+  // out stays ticked and counts again when the filter is removed.
+  const sel = selectable.filter(h => selected.has(hkey(h))), selSum = sel.reduce((t, h) => t + h.valueUsd, 0);
+  const selAll = $('selAll'), allOn = sel.length > 0 && sel.length === selectable.length;
+  selAll.checked = allOn; selAll.indeterminate = sel.length > 0 && !allOn; selAll.disabled = !selectable.length;
+  selAll.onchange = () => {
+    for (const h of selectable) if (allOn) selected.delete(hkey(h)); else selected.add(hkey(h));
+    refocus = '#selAll'; render();
+  };
+  $('selBar').hidden = !sel.length;
+  $('selValue').textContent = money(selSum);
+  $('selInfo').textContent = sel.length + (sel.length === 1 ? ' holding, ' : ' holdings, ') + share(selSum) + ' of the total';
 
   const below = $('belowTable'); below.replaceChildren();
   if (small) below.append(small + (cfg.group ? ' tokens' : ' holdings') + ' below the threshold (' + money(smallSum) + ' in total, included in the totals). ');
@@ -919,6 +966,7 @@ function fillSettings() {
   }));
 }
 $('addWallet').onclick = () => { const row = walletRow({}); $('wallets').append(row); row.querySelector('.wlabel').focus(); };
+$('selClear').onclick = () => { $('selAll').focus(); selected.clear(); render(); };   // the button is hidden next, so move the focus first
 $('group').onchange = () => { cfg.group = $('group').checked; persist(); render(); };
 $('toggleSettings').onclick = () => { $('settings').hidden = !$('settings').hidden; };
 new MutationObserver(() => $('toggleSettings').setAttribute('aria-expanded', String(!$('settings').hidden))).observe($('settings'), { attributes: true, attributeFilter: ['hidden'] });

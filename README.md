@@ -20,6 +20,8 @@ With **Group by token** ticked, a token held in several wallets or chains is one
 
 There are three charts: by chain, by wallet and by token. Click a slice of a chart, or a row of its legend, to show only that chain, wallet or token in the table. Click it again to show everything.
 
+Tick rows of the holdings table to see their sum under the table. The box in the table header ticks every row. The selection is not saved.
+
 The × on a row hides that holding and removes it from the total. Use it for airdropped tokens that have a price but cannot be sold.
 
 ## What it reads
