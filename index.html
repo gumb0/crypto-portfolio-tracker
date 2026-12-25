@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crypto portfolio</title>
+<!-- The page's donut chart with one slice moved out. The colours are --accent and --s2, for light and dark. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><style>.r{fill:%231d6a45}.s{fill:%23f47230}@media(prefers-color-scheme:dark){.r{fill:%2374c79b}.s{fill:%23e76624}}</style><path class='r' d='M15.3 3.2A13.5 13.5 0 1 0 28.8 16.7H20.8A5.5 5.5 0 1 1 15.3 11.2Z'/><path class='s' d='M17 1.5A13.5 13.5 0 0 1 30.5 15H22.5A5.5 5.5 0 0 0 17 9.5Z'/></svg>">
 <style>
   /* Colours: green ledger paper. The eight --s* colours are the chart series, checked for
      colour-blind safety in this order on both card surfaces; do not reorder them. */
@@ -157,7 +159,7 @@
       <span class="spacer"></span>
       <button id="save" class="primary">Save</button>
     </div>
-    <p class="note">Settings and the last loaded balances are stored only in this browser (localStorage). Balances are read again only when you press Refresh, or when you save a wallet or chain that has no balances loaded yet. EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
+    <p class="note">Settings and the last loaded balances are stored only in this browser (localStorage). Balances are read again only when you press Refresh, or when you save a wallet or chain that has no balances loaded yet. EVM addresses are sent to Blockscout (and to rpc.monad.xyz for Monad, and to publicnode.com to confirm balances) and Bitcoin addresses to mempool.space to read balances; token contract addresses are sent to DefiLlama to read prices. The Bitcoin checkbox applies to Bitcoin addresses, the others to EVM addresses. On Monad only MON and the tokens on the public Monad and CoinGecko token lists are found.</p>
   </section>
 
   <div id="errors"></div>
@@ -210,12 +212,15 @@
 // RPC node (`check`) that allows calls from a browser and takes RPC_BATCH calls in one request.
 // Use the host listed at https://chains.blockscout.com/api/chains/{chainId}. Old hosts that redirect
 // (gnosis.blockscout.com, optimism.blockscout.com) fail in a browser: the redirect has no CORS header.
+// `tokenLists` on a chain with a `host` is a fallback: if the explorer fails, the balances of the listed
+// tokens are read from the `check` node.
 const CHAINS = [
   { id:'eth',  name:'Ethereum', host:'eth.blockscout.com',      llama:'ethereum', native:'ETH',  nativeCg:'ethereum', check:'https://ethereum-rpc.publicnode.com' },
   { id:'gno',  name:'Gnosis',   host:'gnosisscan.io',           llama:'xdai',     native:'xDAI', nativeCg:'xdai', check:'https://gnosis-rpc.publicnode.com' },
   { id:'arb',  name:'Arbitrum', host:'arbitrum.blockscout.com', llama:'arbitrum', native:'ETH',  nativeCg:'ethereum', check:'https://arbitrum-one-rpc.publicnode.com' },
   { id:'op',   name:'Optimism', host:'explorer.optimism.io',    llama:'optimism', native:'ETH',  nativeCg:'ethereum', check:'https://optimism-rpc.publicnode.com' },
-  { id:'base', name:'Base',     host:'base.blockscout.com',     llama:'base',     native:'ETH',  nativeCg:'ethereum', check:'https://base-rpc.publicnode.com' },
+  { id:'base', name:'Base',     host:'base.blockscout.com',     llama:'base',     native:'ETH',  nativeCg:'ethereum', check:'https://base-rpc.publicnode.com',
+    tokenLists:['https://tokens.coingecko.com/base/all.json'] },
   { id:'pol',  name:'Polygon',  host:'polygon.blockscout.com',  llama:'polygon',  native:'POL',  nativeCg:'polygon-ecosystem-token', check:'https://polygon-bor-rpc.publicnode.com' },
   // Monad has no Blockscout explorer. Balances are read from a public RPC node instead, which cannot
   // list the tokens of an address, so only the tokens named in these public token lists are checked.
@@ -235,6 +240,8 @@ const BTC_APIS = ['https://mempool.space/api/address/', 'https://blockstream.inf
 const MAX_TOKENS_PER_WALLET_CHAIN = 800;  // cap on tokens sent for pricing (spam-heavy wallets)
 const PRICE_BATCH = 80;
 const RPC_BATCH = 100;                    // rpc.monad.xyz refuses more than 100 calls in one request; the publicnode.com nodes accept 100
+const MULTICALL = '0xcA11bde05977b3631167028862bE2a173976CA11';   // Multicall3 contract, same address on every EVM chain here
+const MULTICALL_BATCH = 1000;             // balances read in one Multicall3 call; checked on the Base node
 const MIN_CONFIDENCE = 0.5;               // DefiLlama confidence below this counts as unpriced
 const STORE_KEY = 'cryptoPortfolio.v1';
 const DATA_KEY = 'cryptoPortfolio.data.v1';   // the last loaded balances and prices, shown again when the page is opened
@@ -399,16 +406,42 @@ async function rpcBalances(url, addr, contracts) {
   }
   return out;
 }
-async function loadWalletRpc(w, chain) {     // for chains without a Blockscout explorer
+// Same result as rpcBalances(), for long token lists. The public nodes count every call of a batch
+// toward their rate limit, so here one call to the Multicall3 contract reads many tokens.
+async function multicallBalances(url, addr, contracts) {
+  const word = n => n.toString(16).padStart(64, '0');
+  const balanceOf = ('70a08231' + addr.slice(2).toLowerCase().padStart(64, '0')).padEnd(128, '0');   // 36 bytes, padded to 64
+  const out = await rpcBalances(url, addr, [null]);
+  const tokens = contracts.slice(1);         // contracts[0] is null, the native coin
+  for (let i = 0; i < tokens.length; i += MULTICALL_BATCH) {
+    const part = tokens.slice(i, i + MULTICALL_BATCH);
+    // aggregate3((address target, bool allowFailure, bytes callData)[]); each entry takes 192 bytes
+    const data = '0x82ad56cb' + word(32) + word(part.length)
+      + part.map((_, n) => word(32 * part.length + 192 * n)).join('')
+      + part.map(c => c.slice(2).toLowerCase().padStart(64, '0') + word(1) + word(96) + word(36) + balanceOf).join('');
+    const answer = await getJSON(url, { body: { jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: MULTICALL, data }, 'latest'] } });
+    if (!answer || typeof answer.result !== 'string') throw new Error((answer && answer.error && answer.error.message) || 'bad RPC answer');
+    // The answer is (bool success, bytes returnData)[]
+    const wordAt = pos => answer.result.slice(2 + pos * 2, 66 + pos * 2), numAt = pos => parseInt(wordAt(pos), 16);
+    part.forEach((_, n) => {
+      const pos = 64 + numAt(64 + 32 * n);
+      if (numAt(pos) && numAt(pos + 64) >= 32) out[1 + i + n] = BigInt('0x' + wordAt(pos + 96)).toString();
+    });
+  }
+  return out;
+}
+// Reads the tokens on the chain's token lists from a node, without an explorer.
+async function loadWalletRpc(w, chain) {
   const tokens = await loadTokenList(chain);
-  const results = await rpcBalances(chain.rpc, w.addr, [null].concat(tokens.map(t => t.address)));
+  const contracts = [null].concat(tokens.map(t => t.address));
+  const results = chain.rpc ? await rpcBalances(chain.rpc, w.addr, contracts) : await multicallBalances(chain.check, w.addr, contracts);
   if (results[0] === undefined) throw new Error('RPC gave no balance');
   const items = [];
   const nativeAmt = units(results[0], 18);
   if (nativeAmt > 0) items.push({ chain, wallet: w, symbol: chain.native, name: chain.native, amount: nativeAmt, contract: null, priceKey: 'coingecko:' + chain.nativeCg });
   tokens.forEach((t, i) => {
     const amount = results[i + 1] ? units(results[i + 1], t.decimals) : 0;
-    if (amount > 0) items.push({ chain, wallet: w, symbol: t.symbol || '?', name: t.name || '', amount, contract: t.address, priceKey: chain.llama + ':' + t.address.toLowerCase() });
+    if (amount > 0) items.push({ chain, wallet: w, symbol: t.symbol || '?', name: t.name || '', amount, contract: t.address, decimals: t.decimals, priceKey: chain.llama + ':' + t.address.toLowerCase() });
   });
   return items;
 }
@@ -515,13 +548,20 @@ async function confirmOnChain(chain, w, items) {
 }
 // `step(text, part)` is called as the work moves on; `part` goes from 0 to 1.
 async function loadAll(step) {
-  const errors = [];
+  const errors = [], viaNode = new Map();    // viaNode: chain -> number of wallets read without the explorer
   const pairs = wantedPairs();
   let done = 0;
   step('Reading balances, 0 of ' + pairs.length, 0);
   const jobs = pairs.map(({ w, c }) => async () => {
     let got = [];
-    try { got = await (LOADERS[c.kind] || loadWalletChain)(w, c); }
+    try {
+      try { got = await (LOADERS[c.kind] || loadWalletChain)(w, c); }
+      catch (e) {
+        if (!c.host || !c.tokenLists) throw e;
+        got = await loadWalletRpc(w, c);
+        viaNode.set(c, (viaNode.get(c) || 0) + 1);
+      }
+    }
     catch (e) { errors.push(c.name + ' / ' + walletName(w) + ': ' + e.message); }
     done++; step('Reading balances, ' + done + ' of ' + pairs.length, 0.6 * done / pairs.length);
     return got;
@@ -555,7 +595,9 @@ async function loadAll(step) {
     else if (it.amount > 0) holdings.push({ ...it, priceUsd: p, valueUsd: p * it.amount });   // the check may have found zero
   }
   holdings.sort((a, b) => b.valueUsd - a.valueUsd);
-  return { holdings, unpriced, errors, at: new Date(), loaded: pairs.map(p => p.key), ...fx };
+  const notes = [...viaNode].map(([c, n]) => 'The ' + c.name + ' explorer did not answer for ' + n + (n === 1 ? ' wallet' : ' wallets')
+    + '. These balances were read from a public node instead. Tokens that are not on the CoinGecko list for ' + c.name + ' are missing.');
+  return { holdings, unpriced, errors, notes, at: new Date(), loaded: pairs.map(p => p.key), ...fx };
 }
 
 // ---- Rendering -----------------------------------------------------------
@@ -639,6 +681,7 @@ function drawChart(box, groups, count, total, selected, unit, onPick) {
 function render() {
   const errBox = $('errors'); errBox.replaceChildren();
   if (!data) return;
+  for (const n of data.notes || []) errBox.append(el('div', { className: 'muted', textContent: n }));
   for (const e of data.errors) errBox.append(el('div', { className: 'err', textContent: 'Could not load ' + e }));
   if (cfg.cur === 'EUR' && !data.usdPerEur) errBox.append(el('div', { className: 'err', textContent: 'No EUR rate available; showing USD.' }));
   $('summary').hidden = false;
